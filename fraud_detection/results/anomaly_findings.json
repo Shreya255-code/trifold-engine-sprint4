@@ -13,7 +13,7 @@
       "surgery_start_time",
       "surgery_end_time"
     ],
-    "anomaly_score": 0.78
+    "anomaly_score": 0.936
   },
   {
     "case_number": "CLM-57BB01CA",
@@ -29,7 +29,7 @@
       "surgery_start_time",
       "surgery_end_time"
     ],
-    "anomaly_score": 0.76
+    "anomaly_score": 0.952
   },
   {
     "case_number": "CLM-BA9D6364",
@@ -45,39 +45,7 @@
       "surgery_start_time",
       "surgery_end_time"
     ],
-    "anomaly_score": 0.92
-  },
-  {
-    "case_number": "CLM-879F1F43",
-    "rule_id": "ANO001",
-    "rule_name": "Statistical Anomaly",
-    "fraud_flag": false,
-    "severity": "LOW",
-    "explanation": "REVIEW - Isolation Forest: surgery took 60 min against 45 expected.",
-    "relevant_fields": [
-      "package_amount_claimed",
-      "admission_time",
-      "discharge_time",
-      "surgery_start_time",
-      "surgery_end_time"
-    ],
-    "anomaly_score": 0.74
-  },
-  {
-    "case_number": "CLM-3EAFD810",
-    "rule_id": "ANO001",
-    "rule_name": "Statistical Anomaly",
-    "fraud_flag": false,
-    "severity": "LOW",
-    "explanation": "REVIEW - Isolation Forest: surgery took 60 min against 45 expected.",
-    "relevant_fields": [
-      "package_amount_claimed",
-      "admission_time",
-      "discharge_time",
-      "surgery_start_time",
-      "surgery_end_time"
-    ],
-    "anomaly_score": 0.74
+    "anomaly_score": 0.755
   },
   {
     "case_number": "CLM-9972BD60",
@@ -93,7 +61,7 @@
       "surgery_start_time",
       "surgery_end_time"
     ],
-    "anomaly_score": 0.72
+    "anomaly_score": 0.287
   },
   {
     "case_number": "CLM-9253179E",
@@ -109,7 +77,7 @@
       "surgery_start_time",
       "surgery_end_time"
     ],
-    "anomaly_score": 0.82
+    "anomaly_score": 0.414
   },
   {
     "case_number": "CLM-94F2773E",
@@ -125,7 +93,7 @@
       "surgery_start_time",
       "surgery_end_time"
     ],
-    "anomaly_score": 0.88
+    "anomaly_score": 0.472
   },
   {
     "case_number": "CLM-37438600",
@@ -141,7 +109,7 @@
       "surgery_start_time",
       "surgery_end_time"
     ],
-    "anomaly_score": 0.96
+    "anomaly_score": 0.977
   },
   {
     "case_number": "CLM-EEE2369F",
@@ -157,6 +125,6 @@
       "surgery_start_time",
       "surgery_end_time"
     ],
-    "anomaly_score": 0.84
+    "anomaly_score": 0.959
   }
 ]

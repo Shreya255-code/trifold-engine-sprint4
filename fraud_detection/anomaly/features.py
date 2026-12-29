@@ -14,18 +14,55 @@ METRICS = {
     "surgery_minutes": lambda centre: 0.10 * centre,
 }
 FEATURES = ["amount_log_ratio", "excess_stay_days", "duration_log_ratio"]
+MISSING_FLAGS = ["amount_missing", "stay_missing", "duration_missing"]
+REQUIRED_COLUMNS = {
+    "claims": {
+        "claim_id", "procedure_code", "hospital_id", "admission_type", "package_amount_claimed",
+        "admission_time", "discharge_time", "surgery_start_time", "surgery_end_time",
+    },
+    "procedures": {
+        "procedure_code", "package_rate", "package_ceiling",
+        "expected_stay_days", "expected_duration_minutes",
+    },
+    "hospitals": {"hospital_id", "district", "state"},
+}
+
+
+def _read(data_dir: str | Path, name: str, key: str) -> pd.DataFrame:
+    """Read one table and check its columns and primary key."""
+    path = Path(data_dir) / f"{name}.csv"
+    if not path.is_file():
+        raise FileNotFoundError(f"Missing dataset file: {path}")
+    table = pd.read_csv(path, encoding="utf-8-sig")
+    absent = REQUIRED_COLUMNS[name] - set(table.columns)
+    if absent:
+        raise ValueError(f"{name}.csv is missing columns: {', '.join(sorted(absent))}")
+    if table.empty:
+        raise ValueError(f"{name}.csv has no rows")
+    for column in table.columns.intersection(["claim_id", "procedure_code", "hospital_id"]):
+        table[column] = table[column].astype("string").str.strip().replace("", pd.NA)
+    if table[key].isna().any():
+        raise ValueError(f"{name}.csv has blank {key} values")
+    repeated = sorted(table.loc[table[key].duplicated(), key].unique())
+    if repeated:
+        raise ValueError(f"{name}.csv has duplicate {key}: {', '.join(repeated)}")
+    return table
 
 
 def load_claims(data_dir: str | Path) -> pd.DataFrame:
-    """Join claims with package and hospital details and derive the features."""
+    """Validate the tables, join them and derive the features."""
+    claims = _read(data_dir, "claims", "claim_id")
+    procedures = _read(data_dir, "procedures", "procedure_code")
+    hospitals = _read(data_dir, "hospitals", "hospital_id")
+    for column, table in (("procedure_code", procedures), ("hospital_id", hospitals)):
+        unmatched = claims.loc[~claims[column].isin(table[column]), "claim_id"]
+        if len(unmatched):
+            raise ValueError(f"Claims with unknown or blank {column}: {', '.join(unmatched)}")
 
-    def read(name: str) -> pd.DataFrame:
-        return pd.read_csv(Path(data_dir) / f"{name}.csv", encoding="utf-8-sig")
-
-    claims = read("claims").merge(
-        read("procedures"), on="procedure_code", how="left", validate="many_to_one"
+    claims = claims.merge(
+        procedures, on="procedure_code", how="left", validate="many_to_one"
     ).merge(
-        read("hospitals")[["hospital_id", "district", "state"]],
+        hospitals[["hospital_id", "district", "state"]],
         on="hospital_id",
         how="left",
         validate="many_to_one",

@@ -1,5 +1,6 @@
-"""Isolation Forest and robust covariance on the dataset's claims, plus peer benchmarks."""
+"""Isolation Forest, robust covariance and peer benchmarks, fitted on the dataset's claims."""
 
+import warnings
 from typing import Any
 
 import numpy as np
@@ -8,13 +9,15 @@ from scipy.stats import chi2
 from sklearn.covariance import LedoitWolf, MinCovDet
 from sklearn.ensemble import IsolationForest
 
-from .features import FEATURES, METRICS, Z_LIMIT, add_peer_deviations
+from .features import FEATURES, METRICS, MISSING_FLAGS, Z_LIMIT, add_peer_deviations
 
 SEED = 42
 MIN_CLAIMS = 10
-FOREST_THRESHOLD = 0.5
+MIN_COHORT = 30  # a procedure gets its own models only with at least this many claims
+CONTAMINATION = 0.2  # assumed share of anomalous claims (no labelled validation set)
+SUPPORT_FRACTION = 1 - CONTAMINATION
 CHI2_QUANTILE = 0.975
-SUPPORT_FRACTION = 0.8  # assumes at most ~20% of claims are anomalous
+DURATION_LIMIT = 2.0
 EXPLAIN_LIMIT = 2.0
 LABELS = {
     "amount_log_ratio": "claimed amount",
@@ -23,117 +26,163 @@ LABELS = {
 }
 
 
-def _covariance(matrix: np.ndarray):
+def _covariance_distance(matrix: np.ndarray, support_fraction: float) -> tuple[np.ndarray, str]:
+    """Squared Mahalanobis distance, and which estimator produced it."""
     try:
-        model = MinCovDet(support_fraction=SUPPORT_FRACTION, random_state=SEED).fit(matrix)
-        if np.linalg.matrix_rank(model.covariance_) < matrix.shape[1]:
-            raise ValueError("singular covariance")
-    except ValueError:
-        model = LedoitWolf().fit(matrix)
-    return model
+        with warnings.catch_warnings(), np.errstate(invalid="raise", divide="raise"):
+            warnings.filterwarnings("error", message=".*not full rank.*")
+            model = MinCovDet(support_fraction=support_fraction, random_state=SEED).fit(matrix)
+            if np.linalg.cond(model.covariance_) > 1e12:
+                raise ValueError("ill-conditioned covariance")
+            distance = model.mahalanobis(matrix)
+        if not np.isfinite(distance).all():
+            raise ValueError("non-finite distance")
+        return distance, "mcd"
+    except (ValueError, ArithmeticError, np.linalg.LinAlgError, UserWarning):
+        return LedoitWolf().fit(matrix).mahalanobis(matrix), "ledoit_wolf_fallback"
 
 
-def detect_anomalies(claims: pd.DataFrame) -> pd.DataFrame:
+def _fit_group(claims: pd.DataFrame, contamination: float, support_fraction: float) -> pd.DataFrame:
+    """Fit both models on one group; imputation values come from that group."""
+    values = claims[FEATURES].fillna(claims[FEATURES].median()).fillna(0.0).to_numpy(dtype=float)
+    # Indicators go to the forest only: a mostly-zero column makes covariance singular.
+    forest_input = np.column_stack([values, claims[MISSING_FLAGS].to_numpy(dtype=float)])
+    forest = IsolationForest(n_estimators=500, random_state=SEED).fit(forest_input)
+    score = -forest.score_samples(forest_input)
+    distance, method = _covariance_distance(values, support_fraction)
+
+    centre = np.median(values, axis=0)
+    spread = np.maximum(1.4826 * np.median(np.abs(values - centre), axis=0), 0.05)
+    deviation = (values - centre) / spread
+
+    result = pd.DataFrame(index=claims.index)
+    result["forest_score"] = score
+    result["forest_threshold"] = np.quantile(score, 1 - contamination)
+    result["mahalanobis_sq"] = distance
+    result["covariance_method"] = method
+    for position, feature in enumerate(FEATURES):
+        result[f"{feature}_deviation"] = deviation[:, position]
+    return result
+
+
+def detect_anomalies(
+    claims: pd.DataFrame,
+    contamination: float = CONTAMINATION,
+    support_fraction: float = SUPPORT_FRACTION,
+) -> pd.DataFrame:
     """Score every claim; ``claims`` comes from ``features.load_claims``."""
     if len(claims) < MIN_CLAIMS:
-        raise ValueError(f"At least {MIN_CLAIMS} claims are needed")
-    scored = add_peer_deviations(claims)
-    matrix = scored[FEATURES].fillna(scored[FEATURES].median()).fillna(0).to_numpy()
-    centre = np.median(matrix, axis=0)
-    spread = np.maximum(1.4826 * np.median(np.abs(matrix - centre), axis=0), 0.05)
-    deviation = (matrix - centre) / spread
+        raise ValueError(f"At least {MIN_CLAIMS} claims are needed, got {len(claims)}")
+    if not 0 < contamination < 0.5:
+        raise ValueError("contamination must be between 0 and 0.5")
+    scored = add_peer_deviations(claims.reset_index(drop=True))
 
-    forest = IsolationForest(n_estimators=500, random_state=SEED).fit(matrix)
-    scored["forest_score"] = -forest.score_samples(matrix)
-    scored["mahalanobis_sq"] = _covariance(matrix).mahalanobis(matrix)
-    # Ranks put both models on one scale without labels.
-    scored["anomaly_score"] = (
-        scored["forest_score"].rank(pct=True) + scored["mahalanobis_sq"].rank(pct=True)
-    ) / 2
-    scored["forest_flag"] = scored["forest_score"] > FOREST_THRESHOLD
-    scored["covariance_flag"] = scored["mahalanobis_sq"] > chi2.ppf(CHI2_QUANTILE, len(FEATURES))
+    sizes = scored.groupby("procedure_code")["procedure_code"].transform("size")
+    scored["model_cohort"] = scored["procedure_code"].where(sizes >= MIN_COHORT, "pooled")
+    # Small procedures share one model fitted on every claim.
+    pooled = _fit_group(scored, contamination, support_fraction)
+    for code in scored.loc[scored["model_cohort"] != "pooled", "procedure_code"].unique():
+        rows = scored["procedure_code"] == code
+        pooled.loc[rows] = _fit_group(scored[rows], contamination, support_fraction)
+    scored = scored.join(pooled)
 
     # A claim that differs only by a lower amount or shorter stay is not an anomaly.
-    suspicious = (deviation[:, 0] > 0) | (deviation[:, 1] > 0) | (deviation[:, 2] != 0)
-    scored["forest_flag"] &= suspicious
-    scored["covariance_flag"] &= suspicious
+    suspicious = (
+        (scored["amount_log_ratio_deviation"] > 0)
+        | (scored["excess_stay_days_deviation"] > 0)
+        | (scored["duration_log_ratio_deviation"].abs() > DURATION_LIMIT)
+    )
+    cutoff = chi2.ppf(CHI2_QUANTILE, len(FEATURES))
+    varies = scored["forest_score"].max() > scored["forest_score"].min()
+    scored["forest_flag"] = varies & suspicious & (scored["forest_score"] >= scored["forest_threshold"])
+    scored["covariance_flag"] = suspicious & (scored["mahalanobis_sq"] > cutoff)
 
-    scored["benchmark_flag"] = False
+    z_scores = []
     for metric in METRICS:
         for suffix in ("sd_z", "robust_z"):
-            values = scored[f"{metric}_{suffix}"]
+            z = scored[f"{metric}_{suffix}"]
             # Only a short operation is also suspicious on the low side.
-            values = values.abs() if metric == "surgery_minutes" else values
-            scored["benchmark_flag"] |= values > Z_LIMIT
-
+            z_scores.append(z.abs() if metric == "surgery_minutes" else z)
+    scored["benchmark_z"] = pd.concat(z_scores, axis=1).max(axis=1).fillna(0).clip(lower=0)
+    scored["benchmark_flag"] = scored["benchmark_z"] > Z_LIMIT
     scored["is_anomaly"] = scored["covariance_flag"] | scored["benchmark_flag"]
-    incomplete = scored[["amount_missing", "stay_missing", "duration_missing"]].any(axis=1)
-    single_model = scored["forest_flag"] | scored["covariance_flag"]
+
+    # Continuous form of the final decision: above 0.5 exactly when flagged.
+    # A ranking score, not a probability.
+    strength = np.maximum(
+        (scored["mahalanobis_sq"] / cutoff).where(suspicious, 0.0),
+        scored["benchmark_z"] / Z_LIMIT,
+    )
+    scored["anomaly_score"] = strength / (1 + strength)
+
+    incomplete = scored[MISSING_FLAGS].any(axis=1)
     scored["risk_category"] = np.select(
         [
             scored["is_anomaly"] & scored["forest_flag"] & scored["covariance_flag"],
             scored["is_anomaly"],
-            single_model | incomplete,
+            scored["forest_flag"] | incomplete,
         ],
         ["HIGH", "MEDIUM", "REVIEW"],
         default="LOW",
     )
+    names = {
+        "forest_flag": "Isolation Forest",
+        "covariance_flag": "robust covariance",
+        "benchmark_flag": "peer benchmark",
+    }
     scored["detected_by"] = [
-        ", ".join(
-            name
-            for column, name in (
-                ("forest_flag", "Isolation Forest"),
-                ("covariance_flag", "robust covariance"),
-                                    ("benchmark_flag", "peer benchmark"),
-            )
-            if claim[column]
-        )
+        ", ".join(name for column, name in names.items() if claim[column])
         for _, claim in scored.iterrows()
     ]
     scored["reason"] = [
-        "" if claim["risk_category"] == "LOW" else _reason(claim, deviation[position])
-        for position, (_, claim) in enumerate(scored.iterrows())
+        "" if claim["risk_category"] == "LOW" else _reason(claim) for _, claim in scored.iterrows()
     ]
     return scored
 
 
-def _reason(claim: pd.Series, deviation: np.ndarray) -> str:
-    """State what is abnormal, for every detection method."""
+def _reason(claim: pd.Series) -> str:
+    """State what is abnormal about a claim that is not LOW risk."""
     reasons = []
     amount = claim["claimed_amount"]
     if amount > claim["package_ceiling"]:
         reasons.append(f"amount {amount:,.0f} exceeds the package ceiling {claim['package_ceiling']:,.0f}")
     for metric in METRICS:
-        sd_z, robust_z = claim.get(f"{metric}_sd_z", np.nan), claim.get(f"{metric}_robust_z", np.nan)
-        if max(abs(sd_z), abs(robust_z)) > Z_LIMIT:
+        sd_z, robust_z = claim[f"{metric}_sd_z"], claim[f"{metric}_robust_z"]
+        if metric == "surgery_minutes":
+            breach = max(abs(sd_z), abs(robust_z)) > Z_LIMIT
+        else:
+            breach = max(sd_z, robust_z) > Z_LIMIT
+        if breach:
             reasons.append(
                 f"{metric.replace('_', ' ')} {claim[metric]:,.0f} against {claim['benchmark_level']} "
                 f"median {claim[f'{metric}_median']:,.0f} (SD z {sd_z:+.1f}, robust z {robust_z:+.1f})"
             )
     descriptions = {
         "amount_log_ratio": f"amount is {amount / claim['package_rate']:.2f}x the package rate",
-        "excess_stay_days": f"stay of {claim['stay_days']:.1f} days against {claim['expected_stay_days']:.0f} expected",
+        "excess_stay_days": f"stay of {claim['stay_days']:.1f} days against "
+        f"{claim['expected_stay_days']:.0f} expected",
         "duration_log_ratio": f"surgery took {claim['surgery_minutes']:.0f} min against "
         f"{claim['expected_duration_minutes']:.0f} expected",
     }
+    known = [feature for feature in FEATURES if pd.notna(claim[feature])]
     reasons += [
         descriptions[feature]
-        for feature, value in zip(FEATURES, deviation)
-        if abs(value) > EXPLAIN_LIMIT and pd.notna(claim[feature])
+        for feature in known
+        if abs(claim[f"{feature}_deviation"]) > EXPLAIN_LIMIT
     ]
     reasons += [
         f"{label} missing or invalid, cannot be verified"
-        for column, label in zip(("amount_missing", "stay_missing", "duration_missing"), LABELS.values())
+        for column, label in zip(MISSING_FLAGS, LABELS.values())
         if claim[column]
     ]
     if not reasons:
-        largest = FEATURES[int(np.argmax(np.abs(deviation)))]
+        largest = max(known, key=lambda feature: abs(claim[f"{feature}_deviation"]))
         reasons.append(f"mildly unusual {LABELS[largest]}: {descriptions[largest]}")
     return "; ".join(reasons)
 
 
 def to_findings(scored: pd.DataFrame) -> list[dict[str, Any]]:
-    """Return findings in the Member 1 format; REVIEW items are not fraud flags."""
+    """Return findings for claims above LOW risk; REVIEW items are not fraud flags."""
     return [
         {
             "case_number": claim["claim_id"],
@@ -141,7 +190,8 @@ def to_findings(scored: pd.DataFrame) -> list[dict[str, Any]]:
             "rule_name": "Statistical Anomaly",
             "fraud_flag": bool(claim["is_anomaly"]),
             "severity": "LOW" if claim["risk_category"] == "REVIEW" else claim["risk_category"],
-            "explanation": f"{claim['risk_category']} - {claim['detected_by'] or 'data quality check'}: {claim['reason']}.",
+            "explanation": f"{claim['risk_category']} - {claim['detected_by'] or 'data quality check'}: "
+            f"{claim['reason']}.",
             "relevant_fields": [
                 "package_amount_claimed",
                 "admission_time",

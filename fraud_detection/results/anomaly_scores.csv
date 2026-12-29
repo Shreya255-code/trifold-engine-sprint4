@@ -1,26 +1,26 @@
-claim_id,procedure_code,district,claimed_amount,stay_days,surgery_minutes,benchmark_level,peer_count,amount_missing,stay_missing,duration_missing,claimed_amount_sd_z,claimed_amount_robust_z,stay_days_sd_z,stay_days_robust_z,surgery_minutes_sd_z,surgery_minutes_robust_z,forest_flag,covariance_flag,benchmark_flag,forest_score,mahalanobis_sq,anomaly_score,is_anomaly,risk_category,detected_by,reason
-CLM-37438600,GS-CHO-03,Bhopal,315000,3.083,100.0,state,8,False,False,False,2.894,15.979,-0.63,-0.5,-0.123,0.0,True,True,True,0.577,395.474,0.96,True,HIGH,"Isolation Forest, robust covariance, peer benchmark","amount 315,000 exceeds the package ceiling 260,000; claimed amount 315,000 against state median 121,250 (SD z +2.9, robust z +16.0); amount is 2.74x the package rate"
-CLM-BA9D6364,GS-APP-02,Vidisha,96000,13.125,75.0,catalogue,0,False,False,False,,,,,,,True,True,False,0.614,28.778,0.92,True,HIGH,"Isolation Forest, robust covariance",stay of 13.1 days against 3 expected
-CLM-94F2773E,OPH-CAT,Bhopal,26000,7.167,60.0,catalogue,0,False,False,False,,,,,,,True,False,False,0.607,8.341,0.88,False,REVIEW,Isolation Forest,stay of 7.2 days against 1 expected; surgery took 60 min against 45 expected
-CLM-EEE2369F,GS-CHO-03,Indore,250000,4.083,100.0,state,8,False,False,False,1.218,10.619,0.495,1.0,-0.123,0.0,False,True,True,0.5,220.019,0.84,True,MEDIUM,"robust covariance, peer benchmark","claimed amount 250,000 against state median 121,250 (SD z +1.2, robust z +10.6); amount is 2.17x the package rate"
-CLM-9253179E,OB-DEL-06,Vidisha,39000,2.375,70.0,catalogue,0,False,False,False,,,,,,,True,False,False,0.571,6.61,0.82,False,REVIEW,Isolation Forest,surgery took 70 min against 90 expected
-CLM-975C8112,GS-HER-01,Indore,135000,3.125,90.0,catalogue,0,False,False,False,,,,,,,False,True,False,0.483,135.779,0.78,True,MEDIUM,robust covariance,"amount 135,000 exceeds the package ceiling 90,000; amount is 1.88x the package rate"
-CLM-57BB01CA,GS-CHO-03,Bhopal,235000,3.083,100.0,state,8,False,False,False,0.962,9.381,-0.63,-0.5,-0.123,0.0,False,True,True,0.482,184.889,0.76,True,MEDIUM,"robust covariance, peer benchmark","claimed amount 235,000 against state median 121,250 (SD z +1.0, robust z +9.4); amount is 2.04x the package rate"
-CLM-3EAFD810,OPH-CAT,Bhopal,26500,1.167,60.0,catalogue,0,False,False,False,,,,,,,True,False,False,0.505,5.356,0.74,False,REVIEW,Isolation Forest,surgery took 60 min against 45 expected
-CLM-879F1F43,OPH-CAT,Bhopal,27000,2.125,60.0,catalogue,0,False,False,False,,,,,,,True,False,False,0.506,5.122,0.74,False,REVIEW,Isolation Forest,surgery took 60 min against 45 expected
-CLM-9972BD60,GS-HER-01,Vidisha,79000,4.167,120.0,catalogue,0,False,False,False,,,,,,,True,False,False,0.511,3.76,0.72,False,REVIEW,Isolation Forest,surgery took 120 min against 90 expected
-CLM-1A6C7D16,GS-HER-01,Indore,78000,6.083,90.0,catalogue,0,False,False,False,,,,,,,False,False,False,0.434,3.283,0.52,False,LOW,,
-CLM-11283C18,GS-CHO-03,Indore,123000,4.125,120.0,state,8,False,False,False,-0.654,0.144,0.542,1.042,2.152,2.0,False,False,False,0.47,2.232,0.52,False,LOW,,
-CLM-9411449F,GS-HER-01,Indore,78000,6.083,90.0,catalogue,0,False,False,False,,,,,,,False,False,False,0.434,3.283,0.52,False,LOW,,
-CLM-D9CCF4C0,GS-CHO-03,Indore,119000,4.083,90.0,state,8,False,False,False,-0.714,-0.266,0.495,1.0,-1.22,-1.0,False,False,False,0.483,1.725,0.5,False,LOW,,
-CLM-BA3C014B,ORTH-TKR-07,Indore,310000,6.167,180.0,catalogue,0,False,False,False,,,,,,,False,False,False,0.392,3.799,0.48,False,LOW,,
-CLM-7892A8AB,ORTH-ORIF-04,Sagar,178500,7.833,150.0,catalogue,0,False,False,False,,,,,,,False,False,False,0.427,2.188,0.44,False,LOW,,
-CLM-F6BC8492,GS-CHO-03,Bhopal,118000,3.083,100.0,state,8,False,False,False,-0.729,-0.348,-0.63,-0.5,-0.123,0.0,False,False,False,0.382,2.065,0.34,False,LOW,,
-CLM-91A8E92F,GS-CHO-03,Indore,121500,5.083,100.0,state,8,False,False,False,-0.676,-0.041,1.62,2.0,-0.123,0.0,False,False,False,0.396,0.989,0.28,False,LOW,,
-CLM-128B9659,URO-PCNL-08,Ujjain,160000,4.125,120.0,catalogue,0,False,False,False,,,,,,,False,False,False,0.369,1.709,0.28,False,LOW,,
-CLM-42DBA3F6,GS-CHO-03,Bhopal,119500,3.083,100.0,state,8,False,False,False,-0.706,-0.225,-0.63,-0.5,-0.123,0.0,False,False,False,0.364,1.473,0.24,False,LOW,,
-CLM-E71F36E9,GS-APP-02,Vidisha,94000,3.472,80.0,catalogue,0,False,False,False,,,,,,,False,False,False,0.415,0.333,0.22,False,LOW,,
-CLM-F59871E3,GS-CHO-03,Bhopal,121000,3.083,100.0,state,8,False,False,False,-0.684,-0.102,-0.63,-0.5,-0.123,0.0,False,False,False,0.356,1.033,0.14,False,LOW,,
-CLM-C203A05D,REN-DIA-05,Sagar,4800,0.271,,catalogue,0,False,False,False,,,,,,,False,False,False,0.362,0.778,0.12,False,LOW,,
-CLM-908AC9EF,REN-DIA-05,Sagar,4800,0.271,,catalogue,0,False,False,False,,,,,,,False,False,False,0.362,0.778,0.12,False,LOW,,
-CLM-34625897,REN-DIA-05,Sagar,4800,0.271,,catalogue,0,False,False,False,,,,,,,False,False,False,0.362,0.778,0.12,False,LOW,,
+claim_id,procedure_code,district,claimed_amount,stay_days,surgery_minutes,benchmark_level,peer_count,model_cohort,covariance_method,amount_missing,stay_missing,duration_missing,claimed_amount_sd_z,claimed_amount_robust_z,stay_days_sd_z,stay_days_robust_z,surgery_minutes_sd_z,surgery_minutes_robust_z,forest_flag,covariance_flag,benchmark_flag,forest_score,forest_threshold,mahalanobis_sq,benchmark_z,anomaly_score,is_anomaly,risk_category,detected_by,reason
+CLM-37438600,GS-CHO-03,Bhopal,315000,3.083,100.0,state,8,pooled,mcd,False,False,False,2.894,15.979,-0.63,-0.5,-0.123,0.0,True,True,True,0.58,0.505,395.474,15.979,0.977,True,HIGH,"Isolation Forest, robust covariance, peer benchmark","amount 315,000 exceeds the package ceiling 260,000; claimed amount 315,000 against state median 121,250 (SD z +2.9, robust z +16.0); amount is 2.74x the package rate"
+CLM-EEE2369F,GS-CHO-03,Indore,250000,4.083,100.0,state,8,pooled,mcd,False,False,False,1.218,10.619,0.495,1.0,-0.123,0.0,False,True,True,0.504,0.505,220.019,10.619,0.959,True,MEDIUM,"robust covariance, peer benchmark","claimed amount 250,000 against state median 121,250 (SD z +1.2, robust z +10.6); amount is 2.17x the package rate"
+CLM-57BB01CA,GS-CHO-03,Bhopal,235000,3.083,100.0,state,8,pooled,mcd,False,False,False,0.962,9.381,-0.63,-0.5,-0.123,0.0,False,True,True,0.486,0.505,184.889,9.381,0.952,True,MEDIUM,"robust covariance, peer benchmark","claimed amount 235,000 against state median 121,250 (SD z +1.0, robust z +9.4); amount is 2.04x the package rate"
+CLM-975C8112,GS-HER-01,Indore,135000,3.125,90.0,catalogue,0,pooled,mcd,False,False,False,,,,,,,False,True,False,0.48,0.505,135.779,0.0,0.936,True,MEDIUM,robust covariance,"amount 135,000 exceeds the package ceiling 90,000; amount is 1.88x the package rate"
+CLM-BA9D6364,GS-APP-02,Vidisha,96000,13.125,75.0,catalogue,0,pooled,mcd,False,False,False,,,,,,,True,True,False,0.621,0.505,28.778,0.0,0.755,True,HIGH,"Isolation Forest, robust covariance",stay of 13.1 days against 3 expected
+CLM-94F2773E,OPH-CAT,Bhopal,26000,7.167,60.0,catalogue,0,pooled,mcd,False,False,False,,,,,,,True,False,False,0.605,0.505,8.341,0.0,0.472,False,REVIEW,Isolation Forest,stay of 7.2 days against 1 expected; surgery took 60 min against 45 expected
+CLM-11283C18,GS-CHO-03,Indore,123000,4.125,120.0,state,8,pooled,mcd,False,False,False,-0.654,0.144,0.542,1.042,2.152,2.0,False,False,False,0.467,0.505,2.232,2.152,0.418,False,LOW,,
+CLM-9253179E,OB-DEL-06,Vidisha,39000,2.375,70.0,catalogue,0,pooled,mcd,False,False,False,,,,,,,True,False,False,0.563,0.505,6.61,0.0,0.414,False,REVIEW,Isolation Forest,surgery took 70 min against 90 expected
+CLM-91A8E92F,GS-CHO-03,Indore,121500,5.083,100.0,state,8,pooled,mcd,False,False,False,-0.676,-0.041,1.62,2.0,-0.123,0.0,False,False,False,0.399,0.505,0.989,2.0,0.4,False,LOW,,
+CLM-3EAFD810,OPH-CAT,Bhopal,26500,1.167,60.0,catalogue,0,pooled,mcd,False,False,False,,,,,,,False,False,False,0.5,0.505,5.356,0.0,0.364,False,LOW,,
+CLM-879F1F43,OPH-CAT,Bhopal,27000,2.125,60.0,catalogue,0,pooled,mcd,False,False,False,,,,,,,False,False,False,0.501,0.505,5.122,0.0,0.354,False,LOW,,
+CLM-D9CCF4C0,GS-CHO-03,Indore,119000,4.083,90.0,state,8,pooled,mcd,False,False,False,-0.714,-0.266,0.495,1.0,-1.22,-1.0,False,False,False,0.483,0.505,1.725,1.22,0.289,False,LOW,,
+CLM-BA3C014B,ORTH-TKR-07,Indore,310000,6.167,180.0,catalogue,0,pooled,mcd,False,False,False,,,,,,,False,False,False,0.394,0.505,3.799,0.0,0.289,False,LOW,,
+CLM-9972BD60,GS-HER-01,Vidisha,79000,4.167,120.0,catalogue,0,pooled,mcd,False,False,False,,,,,,,True,False,False,0.51,0.505,3.76,0.0,0.287,False,REVIEW,Isolation Forest,surgery took 120 min against 90 expected
+CLM-9411449F,GS-HER-01,Indore,78000,6.083,90.0,catalogue,0,pooled,mcd,False,False,False,,,,,,,False,False,False,0.433,0.505,3.283,0.0,0.26,False,LOW,,
+CLM-1A6C7D16,GS-HER-01,Indore,78000,6.083,90.0,catalogue,0,pooled,mcd,False,False,False,,,,,,,False,False,False,0.433,0.505,3.283,0.0,0.26,False,LOW,,
+CLM-7892A8AB,ORTH-ORIF-04,Sagar,178500,7.833,150.0,catalogue,0,pooled,mcd,False,False,False,,,,,,,False,False,False,0.427,0.505,2.188,0.0,0.19,False,LOW,,
+CLM-128B9659,URO-PCNL-08,Ujjain,160000,4.125,120.0,catalogue,0,pooled,mcd,False,False,False,,,,,,,False,False,False,0.365,0.505,1.709,0.0,0.155,False,LOW,,
+CLM-42DBA3F6,GS-CHO-03,Bhopal,119500,3.083,100.0,state,8,pooled,mcd,False,False,False,-0.706,-0.225,-0.63,-0.5,-0.123,0.0,False,False,False,0.365,0.505,1.473,0.123,0.04,False,LOW,,
+CLM-F6BC8492,GS-CHO-03,Bhopal,118000,3.083,100.0,state,8,pooled,mcd,False,False,False,-0.729,-0.348,-0.63,-0.5,-0.123,0.0,False,False,False,0.384,0.505,2.065,0.123,0.04,False,LOW,,
+CLM-F59871E3,GS-CHO-03,Bhopal,121000,3.083,100.0,state,8,pooled,mcd,False,False,False,-0.684,-0.102,-0.63,-0.5,-0.123,0.0,False,False,False,0.357,0.505,1.033,0.123,0.04,False,LOW,,
+CLM-C203A05D,REN-DIA-05,Sagar,4800,0.271,,catalogue,0,pooled,mcd,False,False,False,,,,,,,False,False,False,0.357,0.505,0.778,0.0,0.0,False,LOW,,
+CLM-908AC9EF,REN-DIA-05,Sagar,4800,0.271,,catalogue,0,pooled,mcd,False,False,False,,,,,,,False,False,False,0.357,0.505,0.778,0.0,0.0,False,LOW,,
+CLM-E71F36E9,GS-APP-02,Vidisha,94000,3.472,80.0,catalogue,0,pooled,mcd,False,False,False,,,,,,,False,False,False,0.419,0.505,0.333,0.0,0.0,False,LOW,,
+CLM-34625897,REN-DIA-05,Sagar,4800,0.271,,catalogue,0,pooled,mcd,False,False,False,,,,,,,False,False,False,0.357,0.505,0.778,0.0,0.0,False,LOW,,

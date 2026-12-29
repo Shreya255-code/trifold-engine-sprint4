@@ -3,7 +3,7 @@ import pandas as pd
 import pytest
 
 from fraud_detection.anomaly.detector import detect_anomalies, to_findings
-from fraud_detection.anomaly.features import add_peer_deviations, engineer_features
+from fraud_detection.anomaly.features import add_peer_deviations, engineer_features, load_claims
 from fraud_detection.anomaly.run import evaluate_ground_truth, metrics
 
 PROCEDURES = pd.DataFrame(
@@ -50,7 +50,60 @@ def test_too_few_peers_falls_back_to_catalogue():
 
 def test_evaluation_guards():
     flags = ["forest_flag", "covariance_flag", "benchmark_flag", "is_anomaly"]
-    scored = pd.DataFrame({"claim_id": ["C0"], "anomaly_score": [0.1], **{f: [False] for f in flags}})
-    assert metrics(pd.Series([False]), scored)["roc_auc"] is None
+    scores = ["forest_score", "mahalanobis_sq", "benchmark_z", "anomaly_score"]
+    scored = pd.DataFrame({"claim_id": ["C0"], **{c: [0.1] for c in scores}, **{f: [False] for f in flags}})
+    assert metrics(pd.Series([False]), scored)["final"]["roc_auc"] is None
     with pytest.raises(ValueError):
         evaluate_ground_truth(scored, pd.DataFrame({"claim_id": ["C1"], "scenario": ["STANDARD_LEGITIMATE"]}))
+
+
+def test_identical_claims_use_fallback_and_flag_nothing():
+    scored = detect_anomalies(_claims([108] * 12))
+    assert set(scored["covariance_method"]) == {"ledoit_wolf_fallback"}
+    assert not scored["is_anomaly"].any() and not scored["forest_flag"].any()
+
+
+def test_all_durations_missing():
+    scored = detect_anomalies(_claims([108, 110] * 6, surgery_minutes=np.nan))
+    assert np.isfinite(scored["anomaly_score"]).all()
+    assert set(scored["risk_category"]) <= {"REVIEW", "MEDIUM", "HIGH"}
+
+
+def test_score_agrees_with_decision():
+    scored = detect_anomalies(_claims([108, 109, 107, 110, 106, 111, 105, 108, 109, 400]))
+    assert (scored["is_anomaly"] == (scored["anomaly_score"] > 0.5)).all()
+
+
+def test_too_few_claims_rejected():
+    with pytest.raises(ValueError, match="At least"):
+        detect_anomalies(_claims([108] * 3))
+
+
+def _write_dataset(folder, claim_ids=("C1", "C2"), procedure="P1"):
+    pd.DataFrame(
+        {"claim_id": claim_ids, "procedure_code": procedure, "hospital_id": "H1",
+         "admission_type": "ELECTIVE", "package_amount_claimed": [100, "abc"],
+         "admission_time": "2025-01-02T08:00:00+05:30", "discharge_time": "2025-01-01T08:00:00+05:30",
+         "surgery_start_time": None, "surgery_end_time": None}
+    ).to_csv(folder / "claims.csv", index=False)
+    PROCEDURES.to_csv(folder / "procedures.csv", index=False)
+    pd.DataFrame({"hospital_id": ["H1"], "district": ["D"], "state": ["S"]}).to_csv(
+        folder / "hospitals.csv", index=False
+    )
+
+
+def test_bad_values_are_marked_not_crashed(tmp_path):
+    _write_dataset(tmp_path)
+    claims = load_claims(tmp_path)
+    assert claims["amount_missing"].tolist() == [False, True]
+    assert claims["stay_missing"].all()
+
+
+@pytest.mark.parametrize(
+    "overrides, message",
+    [({"claim_ids": ("C1", "C1")}, "duplicate claim_id"), ({"procedure": "P9"}, "unknown or blank")],
+)
+def test_invalid_keys_rejected(tmp_path, overrides, message):
+    _write_dataset(tmp_path, **overrides)
+    with pytest.raises(ValueError, match=message):
+        load_claims(tmp_path)

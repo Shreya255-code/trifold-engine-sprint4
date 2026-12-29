@@ -7,7 +7,7 @@ from pathlib import Path
 import pandas as pd
 from sklearn.metrics import average_precision_score, precision_recall_fscore_support, roc_auc_score
 
-from .detector import detect_anomalies, to_findings
+from .detector import CONTAMINATION, detect_anomalies, to_findings
 from .features import load_claims
 
 # Scenarios that show up in amount or duration; the others belong to rules or graphs.
@@ -33,26 +33,43 @@ OTHER_SCENARIOS = {
 
 
 def metrics(actual: pd.Series, scored: pd.DataFrame) -> dict:
+    """Report each detector and the final decision separately."""
     report = {"claims": len(scored), "positives": int(actual.sum())}
-    for name, column in (
-        ("isolation_forest", "forest_flag"),
-        ("robust_covariance", "covariance_flag"),
-        ("peer_benchmark", "benchmark_flag"),
-        ("final", "is_anomaly"),
+    both_classes = actual.nunique() == 2
+    for name, flag, score in (
+        ("isolation_forest", "forest_flag", "forest_score"),
+        ("robust_covariance", "covariance_flag", "mahalanobis_sq"),
+        ("peer_benchmark", "benchmark_flag", "benchmark_z"),
+        ("final", "is_anomaly", "anomaly_score"),
     ):
         precision, recall, f1, _ = precision_recall_fscore_support(
-            actual, scored[column], average="binary", zero_division=0
+            actual, scored[flag], average="binary", zero_division=0
         )
         report[name] = {
-            "flagged": int(scored[column].sum()),
+            "flagged": int(scored[flag].sum()),
             "precision": round(float(precision), 3),
             "recall": round(float(recall), 3),
             "f1": round(float(f1), 3),
         }
-    both_classes = actual.nunique() == 2
-    for name, function in (("pr_auc", average_precision_score), ("roc_auc", roc_auc_score)):
-        report[name] = round(float(function(actual, scored["anomaly_score"])), 3) if both_classes else None
+        for key, function in (("pr_auc", average_precision_score), ("roc_auc", roc_auc_score)):
+            report[name][key] = round(float(function(actual, scored[score])), 3) if both_classes else None
     return report
+
+
+def sensitivity(claims: pd.DataFrame, truth: pd.DataFrame | None) -> list[dict]:
+    """Show how flags change with the contamination and support-fraction assumptions."""
+    rows = []
+    for setting, values in (("contamination", (0.1, 0.15, 0.2, 0.25)), ("support_fraction", (0.75, 0.8, 0.9))):
+        column = "forest_flag" if setting == "contamination" else "is_anomaly"
+        for value in values:
+            scored = detect_anomalies(claims, **{setting: value})
+            row = {"setting": setting, "value": value, "measured": column, "flagged": int(scored[column].sum())}
+            if truth is not None:
+                result = evaluate_ground_truth(scored, truth)
+                name = "isolation_forest" if column == "forest_flag" else "final"
+                row.update({key: result[name][key] for key in ("precision", "recall")})
+            rows.append(row)
+    return rows
 
 
 def evaluate_ground_truth(scored: pd.DataFrame, truth: pd.DataFrame) -> dict:
@@ -75,13 +92,15 @@ def main() -> None:
     args = parser.parse_args()
     args.output_dir.mkdir(parents=True, exist_ok=True)
 
-    scored = detect_anomalies(load_claims(args.data_dir))
+    claims = load_claims(args.data_dir)
+    scored = detect_anomalies(claims)
 
     columns = ["claim_id", "procedure_code", "district", "claimed_amount", "stay_days",
-               "surgery_minutes", "benchmark_level", "peer_count"]
+               "surgery_minutes", "benchmark_level", "peer_count", "model_cohort",
+               "covariance_method"]
     columns += [c for c in scored.columns if c.endswith(("_sd_z", "_robust_z", "_missing", "_flag"))]
-    columns += ["forest_score", "mahalanobis_sq", "anomaly_score", "is_anomaly",
-                "risk_category", "detected_by", "reason"]
+    columns += ["forest_score", "forest_threshold", "mahalanobis_sq", "benchmark_z",
+                "anomaly_score", "is_anomaly", "risk_category", "detected_by", "reason"]
     scored[columns].sort_values("anomaly_score", ascending=False).round(3).to_csv(
         args.output_dir / "anomaly_scores.csv", index=False
     )
@@ -90,10 +109,17 @@ def main() -> None:
     for finding in findings:
         print(f"{finding['case_number']} {finding['explanation']}")
 
-    report = {"benchmark_coverage": scored["benchmark_level"].value_counts().to_dict()}
     truth_path = args.data_dir / "ground_truth.csv"
-    if truth_path.exists():
-        report["evaluation"] = evaluate_ground_truth(scored, pd.read_csv(truth_path, encoding="utf-8-sig"))
+    truth = pd.read_csv(truth_path, encoding="utf-8-sig") if truth_path.exists() else None
+    report = {
+        "assumed_contamination": CONTAMINATION,
+        "benchmark_coverage": scored["benchmark_level"].value_counts().to_dict(),
+        "model_cohorts": scored["model_cohort"].value_counts().to_dict(),
+        "covariance_method": scored["covariance_method"].value_counts().to_dict(),
+    }
+    if truth is not None:
+        report["evaluation"] = evaluate_ground_truth(scored, truth)
+    report["sensitivity"] = sensitivity(claims, truth)
     (args.output_dir / "anomaly_evaluation.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
     print(json.dumps(report, indent=2))
 
