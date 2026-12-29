@@ -22,7 +22,10 @@ Writes `anomaly_scores.csv`, `anomaly_findings.json` and
   the dataset. A procedure gets its own models from 30 claims; otherwise all
   claims share one. `ground_truth.csv` is only used for evaluation.
 - Forest threshold: top 20% of scores (assumed contamination, as there is no
-  labelled validation set). `anomaly_evaluation.json` reports sensitivity.
+  labelled validation set). Change it with `--contamination`.
+  `anomaly_evaluation.json` reports sensitivity; its metrics are exploratory
+  and in-sample.
+- `needs_review` marks every claim with missing or invalid data, flagged or not.
 - `anomaly_score` is above 0.5 exactly when a claim is flagged; it ranks claims
   and is not a probability.
 - If robust covariance cannot be fitted, Ledoit-Wolf is used and recorded in

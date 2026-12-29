@@ -1,4 +1,5 @@
 {
+  "metrics_note": "Exploratory, in-sample: models are fitted and evaluated on the same claims with no separate validation or test set.",
   "assumed_contamination": 0.2,
   "benchmark_coverage": {
     "catalogue": 16,

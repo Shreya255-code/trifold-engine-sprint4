@@ -56,13 +56,15 @@ def metrics(actual: pd.Series, scored: pd.DataFrame) -> dict:
     return report
 
 
-def sensitivity(claims: pd.DataFrame, truth: pd.DataFrame | None) -> list[dict]:
+def sensitivity(
+    claims: pd.DataFrame, truth: pd.DataFrame | None, contamination: float = CONTAMINATION
+) -> list[dict]:
     """Show how flags change with the contamination and support-fraction assumptions."""
     rows = []
-    for setting, values in (("contamination", (0.1, 0.15, 0.2, 0.25)), ("support_fraction", (0.75, 0.8, 0.9))):
+    for setting, values in (("contamination", sorted({0.1, 0.15, 0.2, 0.25, contamination})), ("support_fraction", (0.75, 0.8, 0.9))):
         column = "forest_flag" if setting == "contamination" else "is_anomaly"
         for value in values:
-            scored = detect_anomalies(claims, **{setting: value})
+            scored = detect_anomalies(claims, **{"contamination": contamination, setting: value})
             row = {"setting": setting, "value": value, "measured": column, "flagged": int(scored[column].sum())}
             if truth is not None:
                 result = evaluate_ground_truth(scored, truth)
@@ -89,15 +91,23 @@ def main() -> None:
         type=Path,
         default=Path(__file__).resolve().parents[1] / "data" / "processed",
     )
+    parser.add_argument(
+        "--contamination",
+        type=float,
+        default=CONTAMINATION,
+        help="assumed share of anomalous claims, sets the Isolation Forest threshold (default: %(default)s)",
+    )
     args = parser.parse_args()
+    if not 0 < args.contamination < 0.5:
+        parser.error("--contamination must be between 0 and 0.5")
     args.output_dir.mkdir(parents=True, exist_ok=True)
 
     claims = load_claims(args.data_dir)
-    scored = detect_anomalies(claims)
+    scored = detect_anomalies(claims, contamination=args.contamination)
 
     columns = ["claim_id", "procedure_code", "district", "claimed_amount", "stay_days",
                "surgery_minutes", "benchmark_level", "peer_count", "model_cohort",
-               "covariance_method"]
+               "covariance_method", "needs_review"]
     columns += [c for c in scored.columns if c.endswith(("_sd_z", "_robust_z", "_missing", "_flag"))]
     columns += ["forest_score", "forest_threshold", "mahalanobis_sq", "benchmark_z",
                 "anomaly_score", "is_anomaly", "risk_category", "detected_by", "reason"]
@@ -112,14 +122,16 @@ def main() -> None:
     truth_path = args.data_dir / "ground_truth.csv"
     truth = pd.read_csv(truth_path, encoding="utf-8-sig") if truth_path.exists() else None
     report = {
-        "assumed_contamination": CONTAMINATION,
+        "metrics_note": "Exploratory, in-sample: models are fitted and evaluated on the same claims "
+        "with no separate validation or test set.",
+        "assumed_contamination": args.contamination,
         "benchmark_coverage": scored["benchmark_level"].value_counts().to_dict(),
         "model_cohorts": scored["model_cohort"].value_counts().to_dict(),
         "covariance_method": scored["covariance_method"].value_counts().to_dict(),
     }
     if truth is not None:
         report["evaluation"] = evaluate_ground_truth(scored, truth)
-    report["sensitivity"] = sensitivity(claims, truth)
+    report["sensitivity"] = sensitivity(claims, truth, args.contamination)
     (args.output_dir / "anomaly_evaluation.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
     print(json.dumps(report, indent=2))
 

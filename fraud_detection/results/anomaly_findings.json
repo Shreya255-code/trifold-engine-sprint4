@@ -13,6 +13,7 @@
       "surgery_start_time",
       "surgery_end_time"
     ],
+    "needs_review": false,
     "anomaly_score": 0.936
   },
   {
@@ -29,6 +30,7 @@
       "surgery_start_time",
       "surgery_end_time"
     ],
+    "needs_review": false,
     "anomaly_score": 0.952
   },
   {
@@ -45,6 +47,7 @@
       "surgery_start_time",
       "surgery_end_time"
     ],
+    "needs_review": false,
     "anomaly_score": 0.755
   },
   {
@@ -61,6 +64,7 @@
       "surgery_start_time",
       "surgery_end_time"
     ],
+    "needs_review": false,
     "anomaly_score": 0.287
   },
   {
@@ -77,6 +81,7 @@
       "surgery_start_time",
       "surgery_end_time"
     ],
+    "needs_review": false,
     "anomaly_score": 0.414
   },
   {
@@ -93,6 +98,7 @@
       "surgery_start_time",
       "surgery_end_time"
     ],
+    "needs_review": false,
     "anomaly_score": 0.472
   },
   {
@@ -109,6 +115,7 @@
       "surgery_start_time",
       "surgery_end_time"
     ],
+    "needs_review": false,
     "anomaly_score": 0.977
   },
   {
@@ -125,6 +132,7 @@
       "surgery_start_time",
       "surgery_end_time"
     ],
+    "needs_review": false,
     "anomaly_score": 0.959
   }
 ]

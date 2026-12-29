@@ -100,6 +100,9 @@ def engineer_features(claims: pd.DataFrame) -> pd.DataFrame:
         claims["surgery_minutes"] / claims["expected_duration_minutes"]
     )
 
+    # Extreme inputs can still overflow a ratio.
+    claims[FEATURES] = claims[FEATURES].replace([np.inf, -np.inf], np.nan)
+
     claims["amount_missing"] = claims["amount_log_ratio"].isna()
     claims["stay_missing"] = claims["excess_stay_days"].isna()
     # Day-care procedures (e.g. dialysis) have no operation to time.

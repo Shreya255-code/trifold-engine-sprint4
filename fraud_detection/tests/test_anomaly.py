@@ -107,3 +107,16 @@ def test_invalid_keys_rejected(tmp_path, overrides, message):
     _write_dataset(tmp_path, **overrides)
     with pytest.raises(ValueError, match=message):
         load_claims(tmp_path)
+
+
+def test_overflowing_ratio_is_marked_missing():
+    claims = _claims([1e308], package_rate=1e-300)
+    assert np.isnan(claims["amount_log_ratio"].iloc[0])
+    assert claims["amount_missing"].iloc[0]
+
+
+def test_flagged_incomplete_claim_still_needs_review():
+    amounts = [108, 109, 107, 110, 106, 111, 105, 108, 109, 400]
+    scored = detect_anomalies(_claims(amounts, surgery_minutes=[60.0] * 9 + [np.nan]))
+    assert scored["is_anomaly"].iloc[9] and scored["needs_review"].iloc[9]
+    assert scored["needs_review"].sum() == 1

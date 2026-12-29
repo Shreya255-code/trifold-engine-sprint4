@@ -116,11 +116,12 @@ def detect_anomalies(
     scored["anomaly_score"] = strength / (1 + strength)
 
     incomplete = scored[MISSING_FLAGS].any(axis=1)
+    scored["needs_review"] = incomplete
     scored["risk_category"] = np.select(
         [
             scored["is_anomaly"] & scored["forest_flag"] & scored["covariance_flag"],
             scored["is_anomaly"],
-            scored["forest_flag"] | incomplete,
+            scored["forest_flag"] | scored["needs_review"],
         ],
         ["HIGH", "MEDIUM", "REVIEW"],
         default="LOW",
@@ -149,9 +150,9 @@ def _reason(claim: pd.Series) -> str:
     for metric in METRICS:
         sd_z, robust_z = claim[f"{metric}_sd_z"], claim[f"{metric}_robust_z"]
         if metric == "surgery_minutes":
-            breach = max(abs(sd_z), abs(robust_z)) > Z_LIMIT
+            breach = np.fmax(abs(sd_z), abs(robust_z)) > Z_LIMIT
         else:
-            breach = max(sd_z, robust_z) > Z_LIMIT
+            breach = np.fmax(sd_z, robust_z) > Z_LIMIT
         if breach:
             reasons.append(
                 f"{metric.replace('_', ' ')} {claim[metric]:,.0f} against {claim['benchmark_level']} "
@@ -199,6 +200,7 @@ def to_findings(scored: pd.DataFrame) -> list[dict[str, Any]]:
                 "surgery_start_time",
                 "surgery_end_time",
             ],
+            "needs_review": bool(claim["needs_review"]),
             "anomaly_score": round(float(claim["anomaly_score"]), 3),
         }
         for _, claim in scored[scored["risk_category"] != "LOW"].iterrows()
