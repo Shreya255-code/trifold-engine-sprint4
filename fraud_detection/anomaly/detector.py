@@ -47,9 +47,13 @@ def _fit_group(claims: pd.DataFrame, contamination: float, support_fraction: flo
     values = claims[FEATURES].fillna(claims[FEATURES].median()).fillna(0.0).to_numpy(dtype=float)
     # Indicators go to the forest only: a mostly-zero column makes covariance singular.
     forest_input = np.column_stack([values, claims[MISSING_FLAGS].to_numpy(dtype=float)])
-    forest = IsolationForest(n_estimators=500, random_state=SEED).fit(forest_input)
+    # Both models sample by row position, so fit in a canonical order.
+    order = np.lexsort(forest_input.T)
+    forest = IsolationForest(n_estimators=500, random_state=SEED).fit(forest_input[order])
     score = -forest.score_samples(forest_input)
-    distance, method = _covariance_distance(values, support_fraction)
+    ordered_distance, method = _covariance_distance(values[order], support_fraction)
+    distance = np.empty_like(ordered_distance)
+    distance[order] = ordered_distance
 
     centre = np.median(values, axis=0)
     spread = np.maximum(1.4826 * np.median(np.abs(values - centre), axis=0), 0.05)
@@ -155,7 +159,7 @@ def _reason(claim: pd.Series) -> str:
             breach = np.fmax(sd_z, robust_z) > Z_LIMIT
         if breach:
             reasons.append(
-                f"{metric.replace('_', ' ')} {claim[metric]:,.0f} against {claim['benchmark_level']} "
+                f"{metric.replace('_', ' ')} {claim[metric]:,.0f} against {claim[f'{metric}_level']} "
                 f"median {claim[f'{metric}_median']:,.0f} (SD z {sd_z:+.1f}, robust z {robust_z:+.1f})"
             )
     descriptions = {

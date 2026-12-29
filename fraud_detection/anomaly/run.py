@@ -8,7 +8,7 @@ import pandas as pd
 from sklearn.metrics import average_precision_score, precision_recall_fscore_support, roc_auc_score
 
 from .detector import CONTAMINATION, detect_anomalies, to_findings
-from .features import load_claims
+from .features import METRICS, load_claims
 
 # Scenarios that show up in amount or duration; the others belong to rules or graphs.
 STATISTICAL_SCENARIOS = {
@@ -75,6 +75,10 @@ def sensitivity(
 
 
 def evaluate_ground_truth(scored: pd.DataFrame, truth: pd.DataFrame) -> dict:
+    absent = {"claim_id", "scenario"} - set(truth.columns)
+    if absent:
+        raise ValueError(f"ground_truth.csv is missing columns: {', '.join(sorted(absent))}")
+    truth = truth.assign(claim_id=truth["claim_id"].astype(str).str.strip())
     unlabelled = set(scored["claim_id"]) ^ set(truth["claim_id"])
     unknown = set(truth["scenario"]) - STATISTICAL_SCENARIOS - OTHER_SCENARIOS
     if unlabelled or unknown:
@@ -100,15 +104,17 @@ def main() -> None:
     args = parser.parse_args()
     if not 0 < args.contamination < 0.5:
         parser.error("--contamination must be between 0 and 0.5")
+    try:
+        claims = load_claims(args.data_dir)
+        scored = detect_anomalies(claims, contamination=args.contamination)
+    except (FileNotFoundError, ValueError) as error:
+        parser.error(str(error))
     args.output_dir.mkdir(parents=True, exist_ok=True)
 
-    claims = load_claims(args.data_dir)
-    scored = detect_anomalies(claims, contamination=args.contamination)
-
     columns = ["claim_id", "procedure_code", "district", "claimed_amount", "stay_days",
-               "surgery_minutes", "benchmark_level", "peer_count", "model_cohort",
+               "surgery_minutes", "model_cohort",
                "covariance_method", "needs_review"]
-    columns += [c for c in scored.columns if c.endswith(("_sd_z", "_robust_z", "_missing", "_flag"))]
+    columns += [c for c in scored.columns if c.endswith(("_level", "_peers", "_sd_z", "_robust_z", "_missing", "_flag"))]
     columns += ["forest_score", "forest_threshold", "mahalanobis_sq", "benchmark_z",
                 "anomaly_score", "is_anomaly", "risk_category", "detected_by", "reason"]
     scored[columns].sort_values("anomaly_score", ascending=False).round(3).to_csv(
@@ -125,7 +131,9 @@ def main() -> None:
         "metrics_note": "Exploratory, in-sample: models are fitted and evaluated on the same claims "
         "with no separate validation or test set.",
         "assumed_contamination": args.contamination,
-        "benchmark_coverage": scored["benchmark_level"].value_counts().to_dict(),
+        "benchmark_coverage": {
+            metric: scored[f"{metric}_level"].value_counts().to_dict() for metric in METRICS
+        },
         "model_cohorts": scored["model_cohort"].value_counts().to_dict(),
         "covariance_method": scored["covariance_method"].value_counts().to_dict(),
     }

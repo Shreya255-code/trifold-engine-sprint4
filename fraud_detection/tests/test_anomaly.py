@@ -44,7 +44,7 @@ def test_low_amount_is_not_flagged():
 
 def test_too_few_peers_falls_back_to_catalogue():
     scored = add_peer_deviations(_claims([100, 101, 500]))
-    assert set(scored["benchmark_level"]) == {"catalogue"}
+    assert set(scored["claimed_amount_level"]) == {"catalogue"}
     assert scored["claimed_amount_sd_z"].isna().all()
 
 
@@ -120,3 +120,44 @@ def test_flagged_incomplete_claim_still_needs_review():
     scored = detect_anomalies(_claims(amounts, surgery_minutes=[60.0] * 9 + [np.nan]))
     assert scored["is_anomaly"].iloc[9] and scored["needs_review"].iloc[9]
     assert scored["needs_review"].sum() == 1
+
+
+def test_state_fallback_when_district_values_are_missing():
+    claims = _claims([108] * 12, surgery_minutes=[60.0] + [np.nan] * 5 + [60.0] * 6)
+    claims["district"] = ["D"] * 6 + ["E"] * 6
+    first = add_peer_deviations(claims).iloc[0]
+    assert first["claimed_amount_level"] == "district"
+    assert first["surgery_minutes_level"] == "state"
+
+
+def test_row_order_does_not_change_results():
+    claims = _claims([108, 109, 107, 135, 106, 111, 150, 108, 109, 240, 112, 104],
+                     surgery_minutes=[60, 66, 54, 61, 80, 59, 60, 45, 62, 60, 58, 90])
+    columns = ["forest_flag", "covariance_flag", "risk_category"]
+    expected = detect_anomalies(claims).set_index("claim_id")[columns].sort_index()
+    for seed in range(5):
+        shuffled = detect_anomalies(claims.sample(frac=1, random_state=seed))
+        pd.testing.assert_frame_equal(shuffled.set_index("claim_id")[columns].sort_index(), expected)
+
+
+def test_messy_text_in_dataset(tmp_path):
+    _write_dataset(tmp_path)
+    claims = pd.read_csv(tmp_path / "claims.csv")
+    claims["admission_type"], claims["district"] = " day_care ", "x"
+    claims["package_amount_claimed"] = ["1,000", "100"]
+    claims.to_csv(tmp_path / "claims.csv", index=False)
+    loaded = load_claims(tmp_path)
+    assert loaded["claimed_amount"].tolist() == [1000, 100]
+    assert loaded["district"].tolist() == ["D", "D"]
+    assert not loaded["duration_missing"].any()
+
+
+def test_all_amounts_blank(tmp_path):
+    _write_dataset(tmp_path, claim_ids=[f"C{i}" for i in range(2)])
+    claims = pd.read_csv(tmp_path / "claims.csv")
+    claims = pd.concat([claims] * 6, ignore_index=True)
+    claims["claim_id"] = [f"C{i}" for i in range(12)]
+    claims["package_amount_claimed"] = np.nan
+    claims.to_csv(tmp_path / "claims.csv", index=False)
+    scored = detect_anomalies(load_claims(tmp_path))
+    assert scored["needs_review"].all() and np.isfinite(scored["anomaly_score"]).all()

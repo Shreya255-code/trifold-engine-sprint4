@@ -2,8 +2,18 @@
   "metrics_note": "Exploratory, in-sample: models are fitted and evaluated on the same claims with no separate validation or test set.",
   "assumed_contamination": 0.2,
   "benchmark_coverage": {
-    "catalogue": 16,
-    "state": 9
+    "claimed_amount": {
+      "catalogue": 16,
+      "state": 9
+    },
+    "stay_days": {
+      "catalogue": 16,
+      "state": 9
+    },
+    "surgery_minutes": {
+      "catalogue": 16,
+      "state": 9
+    }
   },
   "model_cohorts": {
     "pooled": 25

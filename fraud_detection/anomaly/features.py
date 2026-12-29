@@ -59,6 +59,12 @@ def load_claims(data_dir: str | Path) -> pd.DataFrame:
         if len(unmatched):
             raise ValueError(f"Claims with unknown or blank {column}: {', '.join(unmatched)}")
 
+    # Columns that come from the other tables must not already be in claims.
+    joined = set(procedures.columns) - {"procedure_code"} | {"district", "state"}
+    claims = claims.drop(columns=claims.columns.intersection(list(joined)))
+    for column in ("district", "state"):
+        hospitals[column] = hospitals[column].astype("string").str.strip().str.title().astype(object)
+
     claims = claims.merge(
         procedures, on="procedure_code", how="left", validate="many_to_one"
     ).merge(
@@ -75,7 +81,7 @@ def load_claims(data_dir: str | Path) -> pd.DataFrame:
         ]
         return (parsed[1] - parsed[0]).dt.total_seconds() / 86400
 
-    claims["claimed_amount"] = claims["package_amount_claimed"]
+    claims["claimed_amount"] = claims["package_amount_claimed"].astype("string").str.replace(",", "")
     claims["stay_days"] = days("admission_time", "discharge_time")
     claims["surgery_minutes"] = days("surgery_start_time", "surgery_end_time") * 1440
     return engineer_features(claims)
@@ -86,7 +92,8 @@ def engineer_features(claims: pd.DataFrame) -> pd.DataFrame:
     claims = claims.copy()
     for column in (*METRICS, "package_rate", "package_ceiling",
                    "expected_stay_days", "expected_duration_minutes"):
-        claims[column] = pd.to_numeric(claims[column], errors="coerce").replace(
+        # Plain floats: nullable types raise on comparisons with missing values.
+        claims[column] = pd.to_numeric(claims[column], errors="coerce").astype(float).replace(
             [np.inf, -np.inf], np.nan
         )
     for column in ("claimed_amount", "surgery_minutes", "package_rate", "expected_duration_minutes"):
@@ -106,23 +113,23 @@ def engineer_features(claims: pd.DataFrame) -> pd.DataFrame:
     claims["amount_missing"] = claims["amount_log_ratio"].isna()
     claims["stay_missing"] = claims["excess_stay_days"].isna()
     # Day-care procedures (e.g. dialysis) have no operation to time.
-    claims["duration_missing"] = claims["duration_log_ratio"].isna() & claims["admission_type"].ne("DAY_CARE")
+    claims["duration_missing"] = claims["duration_log_ratio"].isna() & claims["admission_type"].astype("string").str.strip().str.upper().ne("DAY_CARE").fillna(True).astype(bool)
     return claims
 
 
 def add_peer_deviations(claims: pd.DataFrame) -> pd.DataFrame:
     """Compare each claim with other claims for the same package.
 
-    Peers come from the district, else the state. With fewer than MIN_PEERS the
-    level is "catalogue": only the package-rate features apply. Two deviations
-    are reported: ``_sd_z`` (mean and standard deviation) and ``_robust_z``
-    (median and 1.4826 * MAD).
+    Each metric uses the district if it has MIN_PEERS valid values, else the
+    state. Failing both, its level stays "catalogue": only the package-rate
+    features apply. Two deviations are reported: ``_sd_z`` (mean and standard
+    deviation) and ``_robust_z`` (median and 1.4826 * MAD).
     """
     claims = claims.copy()
     package_column = "package_code" if "package_code" in claims.columns else "procedure_code"
-    claims["benchmark_level"] = "catalogue"
-    claims["peer_count"] = 0
     for metric in METRICS:
+        claims[f"{metric}_level"] = "catalogue"
+        claims[f"{metric}_peers"] = 0
         for suffix in ("median", "mean", "sd_z", "robust_z"):
             claims[f"{metric}_{suffix}"] = np.nan
 
@@ -130,20 +137,19 @@ def add_peer_deviations(claims: pd.DataFrame) -> pd.DataFrame:
         package = claims[
             (claims[package_column] == claim[package_column]) & (claims.index != index)
         ]
-        for level in ("district", "state"):
-            peers = package[package[level] == claim[level]]
-            if len(peers) >= MIN_PEERS:
-                break
-        else:
-            continue
-
-        claims.loc[index, ["benchmark_level", "peer_count"]] = level, len(peers)
         for metric, floor in METRICS.items():
-            values = peers[metric].dropna()
-            if len(values) < MIN_PEERS or pd.isna(claim[metric]):
+            if pd.isna(claim[metric]):
                 continue
+            for level in ("district", "state"):
+                values = package.loc[package[level] == claim[level], metric].dropna()
+                if len(values) >= MIN_PEERS:
+                    break
+            else:
+                continue
+
             median, mean = values.median(), values.mean()
             mad = 1.4826 * (values - median).abs().median()
+            claims.loc[index, [f"{metric}_level", f"{metric}_peers"]] = level, len(values)
             claims.loc[index, f"{metric}_median"] = median
             claims.loc[index, f"{metric}_mean"] = mean
             claims.loc[index, f"{metric}_robust_z"] = (claim[metric] - median) / max(mad, floor(median))
