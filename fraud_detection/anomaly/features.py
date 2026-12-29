@@ -1,0 +1,111 @@
+"""Claim features and peer benchmarks."""
+
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+MIN_PEERS = 5
+Z_LIMIT = 3.0
+# metric -> smallest spread allowed, so near-identical peers cannot inflate z-scores
+METRICS = {
+    "claimed_amount": lambda centre: 0.10 * centre,
+    "stay_days": lambda centre: 1.0,
+    "surgery_minutes": lambda centre: 0.10 * centre,
+}
+FEATURES = ["amount_log_ratio", "excess_stay_days", "duration_log_ratio"]
+
+
+def load_claims(data_dir: str | Path) -> pd.DataFrame:
+    """Join claims with package and hospital details and derive the features."""
+
+    def read(name: str) -> pd.DataFrame:
+        return pd.read_csv(Path(data_dir) / f"{name}.csv", encoding="utf-8-sig")
+
+    claims = read("claims").merge(
+        read("procedures"), on="procedure_code", how="left", validate="many_to_one"
+    ).merge(
+        read("hospitals")[["hospital_id", "district", "state"]],
+        on="hospital_id",
+        how="left",
+        validate="many_to_one",
+    )
+
+    def days(start: str, end: str) -> pd.Series:
+        parsed = [
+            pd.to_datetime(claims[column], errors="coerce", utc=True, format="ISO8601")
+            for column in (start, end)
+        ]
+        return (parsed[1] - parsed[0]).dt.total_seconds() / 86400
+
+    claims["claimed_amount"] = claims["package_amount_claimed"]
+    claims["stay_days"] = days("admission_time", "discharge_time")
+    claims["surgery_minutes"] = days("surgery_start_time", "surgery_end_time") * 1440
+    return engineer_features(claims)
+
+
+def engineer_features(claims: pd.DataFrame) -> pd.DataFrame:
+    """Derive model features. Unusable inputs become NaN and are marked, never zeroed."""
+    claims = claims.copy()
+    for column in (*METRICS, "package_rate", "package_ceiling",
+                   "expected_stay_days", "expected_duration_minutes"):
+        claims[column] = pd.to_numeric(claims[column], errors="coerce").replace(
+            [np.inf, -np.inf], np.nan
+        )
+    for column in ("claimed_amount", "surgery_minutes", "package_rate", "expected_duration_minutes"):
+        claims[column] = claims[column].where(claims[column] > 0)
+    claims["stay_days"] = claims["stay_days"].where(claims["stay_days"] >= 0)
+
+    # Clipped at zero: billing below the package rate or a shorter stay is not suspicious.
+    claims["amount_log_ratio"] = np.log(claims["claimed_amount"] / claims["package_rate"]).clip(lower=0)
+    claims["excess_stay_days"] = (claims["stay_days"] - claims["expected_stay_days"]).clip(lower=0)
+    claims["duration_log_ratio"] = np.log(
+        claims["surgery_minutes"] / claims["expected_duration_minutes"]
+    )
+
+    claims["amount_missing"] = claims["amount_log_ratio"].isna()
+    claims["stay_missing"] = claims["excess_stay_days"].isna()
+    # Day-care procedures (e.g. dialysis) have no operation to time.
+    claims["duration_missing"] = claims["duration_log_ratio"].isna() & claims["admission_type"].ne("DAY_CARE")
+    return claims
+
+
+def add_peer_deviations(claims: pd.DataFrame) -> pd.DataFrame:
+    """Compare each claim with other claims for the same package.
+
+    Peers come from the district, else the state. With fewer than MIN_PEERS the
+    level is "catalogue": only the package-rate features apply. Two deviations
+    are reported: ``_sd_z`` (mean and standard deviation) and ``_robust_z``
+    (median and 1.4826 * MAD).
+    """
+    claims = claims.copy()
+    package_column = "package_code" if "package_code" in claims.columns else "procedure_code"
+    claims["benchmark_level"] = "catalogue"
+    claims["peer_count"] = 0
+    for metric in METRICS:
+        for suffix in ("median", "mean", "sd_z", "robust_z"):
+            claims[f"{metric}_{suffix}"] = np.nan
+
+    for index, claim in claims.iterrows():
+        package = claims[
+            (claims[package_column] == claim[package_column]) & (claims.index != index)
+        ]
+        for level in ("district", "state"):
+            peers = package[package[level] == claim[level]]
+            if len(peers) >= MIN_PEERS:
+                break
+        else:
+            continue
+
+        claims.loc[index, ["benchmark_level", "peer_count"]] = level, len(peers)
+        for metric, floor in METRICS.items():
+            values = peers[metric].dropna()
+            if len(values) < MIN_PEERS or pd.isna(claim[metric]):
+                continue
+            median, mean = values.median(), values.mean()
+            mad = 1.4826 * (values - median).abs().median()
+            claims.loc[index, f"{metric}_median"] = median
+            claims.loc[index, f"{metric}_mean"] = mean
+            claims.loc[index, f"{metric}_robust_z"] = (claim[metric] - median) / max(mad, floor(median))
+            claims.loc[index, f"{metric}_sd_z"] = (claim[metric] - mean) / max(values.std(), floor(mean))
+    return claims
