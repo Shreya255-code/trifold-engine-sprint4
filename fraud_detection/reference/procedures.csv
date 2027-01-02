@@ -1,0 +1,7 @@
+procedure_code,package_rate,package_ceiling,expected_stay_days,expected_duration_minutes
+OPH-CAT,,,,
+GS-APP-02,,,,
+GS-HER-01,,,2,90
+ORTH-TKR-07,,,,
+GS-CHO-03,115000,260000,,
+ORTH-ORIF-04,155000,190000,5,

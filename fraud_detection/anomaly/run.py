@@ -7,8 +7,16 @@ from pathlib import Path
 import pandas as pd
 from sklearn.metrics import average_precision_score, precision_recall_fscore_support, roc_auc_score
 
-from .detector import CONTAMINATION, detect_anomalies, to_findings
+from .detector import (
+    CONTAMINATION,
+    MIN_CLAIMS,
+    REFERENCE_CONTAMINATION,
+    detect_anomalies,
+    to_findings,
+)
+from .extract import REFERENCE_DIR, extract_dataset
 from .features import METRICS, load_claims
+from .synthetic import SEED as SYNTHETIC_SEED, normal_claims
 
 # Scenarios that show up in amount or duration; the others belong to rules or graphs.
 STATISTICAL_SCENARIOS = {
@@ -32,16 +40,20 @@ OTHER_SCENARIOS = {
 }
 
 
+DETECTORS = (
+    ("isolation_forest", "forest_flag", "forest_score"),
+    ("robust_covariance", "covariance_flag", "mahalanobis_sq"),
+    ("peer_benchmark", "benchmark_flag", "benchmark_z"),
+    ("final", "is_anomaly", "anomaly_score"),
+)
+
+
 def metrics(actual: pd.Series, scored: pd.DataFrame) -> dict:
     """Report each detector and the final decision separately."""
     report = {"claims": len(scored), "positives": int(actual.sum())}
     both_classes = actual.nunique() == 2
-    for name, flag, score in (
-        ("isolation_forest", "forest_flag", "forest_score"),
-        ("robust_covariance", "covariance_flag", "mahalanobis_sq"),
-        ("peer_benchmark", "benchmark_flag", "benchmark_z"),
-        ("final", "is_anomaly", "anomaly_score"),
-    ):
+    # Models that were not fitted have no scores and are left out.
+    for name, flag, score in (d for d in DETECTORS if scored[d[2]].notna().all()):
         precision, recall, f1, _ = precision_recall_fscore_support(
             actual, scored[flag], average="binary", zero_division=0
         )
@@ -89,7 +101,7 @@ def evaluate_ground_truth(scored: pd.DataFrame, truth: pd.DataFrame) -> dict:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("data_dir", type=Path)
+    parser.add_argument("data_dir", type=Path, help="patient document folders, or CSV tables")
     parser.add_argument(
         "--output-dir",
         type=Path,
@@ -98,15 +110,43 @@ def main() -> None:
     parser.add_argument(
         "--contamination",
         type=float,
-        default=CONTAMINATION,
-        help="assumed share of anomalous claims, sets the Isolation Forest threshold (default: %(default)s)",
+        help="assumed share of anomalous claims, sets the Isolation Forest threshold "
+        f"(default: {CONTAMINATION}, or {REFERENCE_CONTAMINATION} with --synthetic-normal)",
+    )
+    parser.add_argument(
+        "--procedures",
+        type=Path,
+        help="package reference table to use with document folders (default: reference/procedures.csv)",
+    )
+    parser.add_argument(
+        "--synthetic-normal",
+        type=int,
+        metavar="N",
+        help="fit the models on N made-up normal claims per procedure (at least 30) "
+        "and score the real claims against them",
     )
     args = parser.parse_args()
+    synthetic = args.synthetic_normal
+    if synthetic is not None and synthetic < 30:
+        parser.error("--synthetic-normal must be at least 30")
+    if args.contamination is None:
+        args.contamination = REFERENCE_CONTAMINATION if synthetic else CONTAMINATION
+    if synthetic and args.procedures is None:
+        args.procedures = REFERENCE_DIR / "procedures_assumed.csv"
     if not 0 < args.contamination < 0.5:
         parser.error("--contamination must be between 0 and 0.5")
     try:
-        claims = load_claims(args.data_dir)
-        scored = detect_anomalies(claims, contamination=args.contamination)
+        data_dir, truth_path = args.data_dir, args.data_dir / "ground_truth.csv"
+        if not (data_dir / "claims.csv").is_file():
+            data_dir = extract_dataset(args.data_dir, args.output_dir / "tables", args.procedures)
+            if not truth_path.is_file():
+                truth_path = REFERENCE_DIR / "ground_truth.csv"
+        claims = load_claims(data_dir)
+        reference = None
+        if synthetic:
+            procedures = pd.read_csv(data_dir / "procedures.csv")
+            reference = normal_claims(procedures, synthetic)
+        scored = detect_anomalies(claims, contamination=args.contamination, reference=reference)
     except (FileNotFoundError, ValueError) as error:
         parser.error(str(error))
     args.output_dir.mkdir(parents=True, exist_ok=True)
@@ -115,6 +155,7 @@ def main() -> None:
                "surgery_minutes", "model_cohort",
                "covariance_method", "needs_review"]
     columns += [c for c in scored.columns if c.endswith(("_level", "_peers", "_sd_z", "_robust_z", "_missing", "_flag"))]
+    columns += [c for c in ["reference_cutoff"] if c in scored.columns]
     columns += ["forest_score", "forest_threshold", "mahalanobis_sq", "benchmark_z",
                 "anomaly_score", "is_anomaly", "risk_category", "detected_by", "reason"]
     scored[columns].sort_values("anomaly_score", ascending=False).round(3).to_csv(
@@ -125,21 +166,46 @@ def main() -> None:
     for finding in findings:
         print(f"{finding['case_number']} {finding['explanation']}")
 
-    truth_path = args.data_dir / "ground_truth.csv"
+    fitted = synthetic is None and len(claims) >= MIN_CLAIMS
     truth = pd.read_csv(truth_path, encoding="utf-8-sig") if truth_path.exists() else None
     report = {
         "metrics_note": "Exploratory, in-sample: models are fitted and evaluated on the same claims "
-        "with no separate validation or test set.",
-        "assumed_contamination": args.contamination,
+        "with no separate validation or test set."
+        if fitted
+        else f"Only {len(claims)} claims, fewer than {MIN_CLAIMS}: no model fitted, catalogue checks only. "
+        "These metrics are a consistency check, not a measure of accuracy.",
+        "assumed_contamination": args.contamination if fitted else None,
         "benchmark_coverage": {
             metric: scored[f"{metric}_level"].value_counts().to_dict() for metric in METRICS
         },
         "model_cohorts": scored["model_cohort"].value_counts().to_dict(),
         "covariance_method": scored["covariance_method"].value_counts().to_dict(),
     }
+    if synthetic:
+        # Normal claims the models have not seen: every flag here is a false alarm.
+        unseen = normal_claims(procedures, synthetic, seed=SYNTHETIC_SEED + 1)
+        checked = detect_anomalies(unseen, contamination=args.contamination, reference=reference)
+        report["metrics_note"] = (
+            f"Models fitted on {len(reference)} made-up normal claims, not on real data. "
+            "Metrics on the real claims do not measure real-world accuracy."
+        )
+        report["assumed_contamination"] = args.contamination
+        report["synthetic"] = {
+            "claims_per_procedure": synthetic,
+            "seed": SYNTHETIC_SEED,
+            "false_alarm_rate_on_unseen_normal_claims": {
+                name: round(float(checked[flag].mean()), 3)
+                for name, flag, _ in DETECTORS
+                if name != "peer_benchmark"
+            },
+        }
+        reference[["claim_id", "procedure_code", "claimed_amount", "stay_days", "surgery_minutes"]].to_csv(
+            args.output_dir / "synthetic_normal_claims.csv", index=False
+        )
     if truth is not None:
         report["evaluation"] = evaluate_ground_truth(scored, truth)
-    report["sensitivity"] = sensitivity(claims, truth, args.contamination)
+    if fitted:
+        report["sensitivity"] = sensitivity(claims, truth, args.contamination)
     (args.output_dir / "anomaly_evaluation.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
     print(json.dumps(report, indent=2))
 

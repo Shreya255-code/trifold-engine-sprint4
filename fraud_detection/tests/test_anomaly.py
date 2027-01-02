@@ -3,8 +3,10 @@ import pandas as pd
 import pytest
 
 from fraud_detection.anomaly.detector import detect_anomalies, to_findings
+from fraud_detection.anomaly.extract import check_bill, parse_summary
 from fraud_detection.anomaly.features import add_peer_deviations, engineer_features, load_claims
 from fraud_detection.anomaly.run import evaluate_ground_truth, metrics
+from fraud_detection.anomaly.synthetic import normal_claims
 
 PROCEDURES = pd.DataFrame(
     [{"procedure_code": "P1", "package_rate": 100.0, "package_ceiling": 150.0,
@@ -74,9 +76,37 @@ def test_score_agrees_with_decision():
     assert (scored["is_anomaly"] == (scored["anomaly_score"] > 0.5)).all()
 
 
-def test_too_few_claims_rejected():
-    with pytest.raises(ValueError, match="At least"):
-        detect_anomalies(_claims([108] * 3))
+def test_small_dataset_uses_catalogue_checks():
+    scored = detect_anomalies(_claims([100, 140, 400], stay_days=[2.0, 2.0, 9.0]))
+    assert list(scored["risk_category"]) == ["LOW", "MEDIUM", "HIGH"]
+    assert set(scored["model_cohort"]) == {"not_fitted"}
+    assert (scored["is_anomaly"] == (scored["anomaly_score"] > 0.5)).all()
+
+
+def test_small_dataset_without_reference_values_goes_to_review():
+    scored = detect_anomalies(_claims([500], package_rate=np.nan, package_ceiling=np.nan))
+    assert scored["risk_category"].iloc[0] == "REVIEW" and not scored["is_anomaly"].iloc[0]
+    assert "no reference value: package rate, package ceiling" in scored["reason"].iloc[0]
+
+
+def test_bill_total_must_match_lines():
+    text = "Fee FEE-1 1 95,000.00 0.00 95,000.00\nWard W-2 4 9,000.00 0.00 36,000.00"
+    assert check_bill(text, "131,000.00") == 131000
+    with pytest.raises(ValueError, match="add to"):
+        check_bill(text, "13,000.00")
+
+
+def test_summary_fields_are_parsed():
+    record = parse_summary(
+        {"Procedure (Code)": "Repair (ORIF)\n(ORTH-ORIF-04)", "Claim Reference": "CLM-1",
+         "Admission Type": "ELECTIVE", "Admission Date": "01-Nov-2026",
+         "Discharge Date": "10-Nov-2026",
+         "Surgery Date & Time": "03-Nov-2026 09:00 AM - 01:40 PM (280\nmin)"},
+        ["Some Hospital", "AB Road, Indore, MP 452008", "Reg. No: MP-1"],
+    )
+    assert record["procedure_code"] == "ORTH-ORIF-04"
+    assert (record["district"], record["state"]) == ("Indore", "MP")
+    assert record["surgery_end_time"] == "2026-11-03T13:40:00"
 
 
 def _write_dataset(folder, claim_ids=("C1", "C2"), procedure="P1"):
@@ -161,3 +191,60 @@ def test_all_amounts_blank(tmp_path):
     claims.to_csv(tmp_path / "claims.csv", index=False)
     scored = detect_anomalies(load_claims(tmp_path))
     assert scored["needs_review"].all() and np.isfinite(scored["anomaly_score"]).all()
+
+
+def test_models_fitted_on_reference_claims():
+    reference = normal_claims(PROCEDURES, 200)
+    claims = _claims([100, 300, 100], stay_days=[2.0, 2.0, 12.0])
+    scored = detect_anomalies(claims, contamination=0.02, reference=reference)
+    assert list(scored["is_anomaly"]) == [False, True, True]
+    assert list(scored["covariance_flag"]) == [False, True, True]
+    # Isolation Forest cannot tell far outside the training range from its edge,
+    # so only the ranking is guaranteed.
+    assert scored["forest_score"].iloc[1:].min() > scored["forest_score"].iloc[0]
+    assert (scored["is_anomaly"] == (scored["anomaly_score"] > 0.5)).all()
+
+
+def test_scored_claims_do_not_change_the_fitted_models():
+    reference = normal_claims(PROCEDURES, 100)
+    claims = _claims([100, 300, 900])
+    together = detect_anomalies(claims, contamination=0.02, reference=reference)
+    alone = detect_anomalies(claims.iloc[:1], contamination=0.02, reference=reference)
+    for column in ("forest_score", "mahalanobis_sq"):
+        assert alone[column].iloc[0] == pytest.approx(together[column].iloc[0])
+
+
+def test_synthetic_claims_need_complete_reference_values():
+    with pytest.raises(ValueError, match="blank for: P1"):
+        normal_claims(PROCEDURES.assign(package_rate=np.nan), 30)
+
+
+@pytest.mark.parametrize("size", [3, 12])  # catalogue checks, and fitted models
+@pytest.mark.parametrize(
+    "column, value",
+    [("package_ceiling", 0), ("package_ceiling", -5), ("expected_stay_days", -3)],
+)
+def test_invalid_reference_values_go_to_review_not_flagged(size, column, value):
+    scored = detect_anomalies(_claims([108] * size, **{column: value}))
+    assert not scored["is_anomaly"].any()
+    assert scored["needs_review"].all()
+    assert not scored["reason"].str.contains("exceeds|against -").any()
+
+
+def test_zero_surgery_time_is_missing_not_short():
+    claim = detect_anomalies(_claims([108] * 12, surgery_minutes=[0] + [60] * 11)).iloc[0]
+    assert claim["duration_missing"] and claim["risk_category"] == "REVIEW"
+
+
+def test_very_short_surgery_is_flagged():
+    assert detect_anomalies(_claims([108] * 12, surgery_minutes=[1] + [60] * 11))["is_anomaly"].iloc[0]
+
+
+@pytest.mark.parametrize(
+    "amount, stay, minutes, flagged",
+    [(125, 4, 90, False), (125, 4, 40, False), (126, 4, 90, True), (125, 5, 90, True),
+     (125, 4, 91, True), (125, 4, 39, True)],
+)
+def test_catalogue_limit_boundaries(amount, stay, minutes, flagged):
+    claim = detect_anomalies(_claims([amount], stay_days=stay, surgery_minutes=minutes)).iloc[0]
+    assert claim["is_anomaly"] == flagged

@@ -1,4 +1,8 @@
-"""Isolation Forest, robust covariance and peer benchmarks, fitted on the dataset's claims."""
+"""Isolation Forest, robust covariance and peer benchmarks, fitted on the dataset's claims.
+
+Datasets below MIN_CLAIMS are too small to fit a model and get catalogue checks only,
+unless separate reference claims are given to fit on.
+"""
 
 import warnings
 from typing import Any
@@ -19,6 +23,11 @@ SUPPORT_FRACTION = 1 - CONTAMINATION
 CHI2_QUANTILE = 0.975
 DURATION_LIMIT = 2.0
 EXPLAIN_LIMIT = 2.0
+# Catalogue checks for small datasets. Assumed limits, not validated.
+AMOUNT_RATIO_LIMIT = 1.25  # billed amount against package rate
+STAY_EXCESS_LIMIT = 2.0  # days beyond the expected stay
+DURATION_RATIO_LIMIT = 1.5  # surgery time against expected, either direction
+REFERENCE_CONTAMINATION = 0.02  # forest threshold when fitted on normal claims only
 LABELS = {
     "amount_log_ratio": "claimed amount",
     "excess_stay_days": "length of stay",
@@ -26,12 +35,14 @@ LABELS = {
 }
 
 
-def _covariance_distance(matrix: np.ndarray, support_fraction: float) -> tuple[np.ndarray, str]:
-    """Squared Mahalanobis distance, and which estimator produced it."""
+def _covariance_distance(
+    fit_on: np.ndarray, matrix: np.ndarray, support_fraction: float
+) -> tuple[np.ndarray, str]:
+    """Squared Mahalanobis distance of ``matrix``, and which estimator produced it."""
     try:
         with warnings.catch_warnings(), np.errstate(invalid="raise", divide="raise"):
             warnings.filterwarnings("error", message=".*not full rank.*")
-            model = MinCovDet(support_fraction=support_fraction, random_state=SEED).fit(matrix)
+            model = MinCovDet(support_fraction=support_fraction, random_state=SEED).fit(fit_on)
             if np.linalg.cond(model.covariance_) > 1e12:
                 raise ValueError("ill-conditioned covariance")
             distance = model.mahalanobis(matrix)
@@ -39,30 +50,51 @@ def _covariance_distance(matrix: np.ndarray, support_fraction: float) -> tuple[n
             raise ValueError("non-finite distance")
         return distance, "mcd"
     except (ValueError, ArithmeticError, np.linalg.LinAlgError, UserWarning):
-        return LedoitWolf().fit(matrix).mahalanobis(matrix), "ledoit_wolf_fallback"
+        return LedoitWolf().fit(fit_on).mahalanobis(matrix), "ledoit_wolf_fallback"
 
 
-def _fit_group(claims: pd.DataFrame, contamination: float, support_fraction: float) -> pd.DataFrame:
-    """Fit both models on one group; imputation values come from that group."""
-    values = claims[FEATURES].fillna(claims[FEATURES].median()).fillna(0.0).to_numpy(dtype=float)
-    # Indicators go to the forest only: a mostly-zero column makes covariance singular.
-    forest_input = np.column_stack([values, claims[MISSING_FLAGS].to_numpy(dtype=float)])
+def _fit_group(
+    claims: pd.DataFrame,
+    contamination: float,
+    support_fraction: float,
+    reference: pd.DataFrame | None = None,
+) -> pd.DataFrame:
+    """Fit both models and score ``claims``.
+
+    Fitting, imputation values and thresholds come from ``reference``, or from
+    the claims themselves when no reference is given.
+    """
+    reference = claims if reference is None else reference
+    fill = reference[FEATURES].median()
+
+    def matrix(table: pd.DataFrame) -> tuple[np.ndarray, np.ndarray]:
+        values = table[FEATURES].fillna(fill).fillna(0.0).to_numpy(dtype=float)
+        # Indicators go to the forest only: a mostly-zero column makes covariance singular.
+        return values, np.column_stack([values, table[MISSING_FLAGS].to_numpy(dtype=float)])
+
+    values, forest_input = matrix(claims)
+    fit_values, fit_forest_input = matrix(reference)
     # Both models sample by row position, so fit in a canonical order.
-    order = np.lexsort(forest_input.T)
-    forest = IsolationForest(n_estimators=500, random_state=SEED).fit(forest_input[order])
+    order = np.lexsort(fit_forest_input.T)
+    forest = IsolationForest(n_estimators=500, random_state=SEED).fit(fit_forest_input[order])
     score = -forest.score_samples(forest_input)
-    ordered_distance, method = _covariance_distance(values[order], support_fraction)
-    distance = np.empty_like(ordered_distance)
-    distance[order] = ordered_distance
+    both, method = _covariance_distance(
+        fit_values[order], np.vstack([values, fit_values[order]]), support_fraction
+    )
+    distance, fit_distance = both[: len(values)], both[len(values) :]
 
-    centre = np.median(values, axis=0)
-    spread = np.maximum(1.4826 * np.median(np.abs(values - centre), axis=0), 0.05)
+    centre = np.median(fit_values, axis=0)
+    spread = np.maximum(1.4826 * np.median(np.abs(fit_values - centre), axis=0), 0.05)
     deviation = (values - centre) / spread
 
     result = pd.DataFrame(index=claims.index)
     result["forest_score"] = score
-    result["forest_threshold"] = np.quantile(score, 1 - contamination)
+    result["forest_threshold"] = np.quantile(
+        -forest.score_samples(fit_forest_input), 1 - contamination
+    )
     result["mahalanobis_sq"] = distance
+    # Used with reference claims, whose clipped features are far from normally distributed.
+    result["reference_cutoff"] = np.quantile(fit_distance, CHI2_QUANTILE)
     result["covariance_method"] = method
     for position, feature in enumerate(FEATURES):
         result[f"{feature}_deviation"] = deviation[:, position]
@@ -73,13 +105,20 @@ def detect_anomalies(
     claims: pd.DataFrame,
     contamination: float = CONTAMINATION,
     support_fraction: float = SUPPORT_FRACTION,
+    reference: pd.DataFrame | None = None,
 ) -> pd.DataFrame:
-    """Score every claim; ``claims`` comes from ``features.load_claims``."""
-    if len(claims) < MIN_CLAIMS:
-        raise ValueError(f"At least {MIN_CLAIMS} claims are needed, got {len(claims)}")
+    """Score every claim; ``claims`` comes from ``features.load_claims``.
+
+    With ``reference`` (normal claims), the models are fitted on it instead of
+    on the claims being scored.
+    """
     if not 0 < contamination < 0.5:
         raise ValueError("contamination must be between 0 and 0.5")
     scored = add_peer_deviations(claims.reset_index(drop=True))
+    if reference is not None:
+        return _score_against_reference(scored, reference, contamination, support_fraction)
+    if len(scored) < MIN_CLAIMS:
+        return _catalogue_checks(scored)
 
     sizes = scored.groupby("procedure_code")["procedure_code"].transform("size")
     scored["model_cohort"] = scored["procedure_code"].where(sizes >= MIN_COHORT, "pooled")
@@ -90,12 +129,7 @@ def detect_anomalies(
         pooled.loc[rows] = _fit_group(scored[rows], contamination, support_fraction)
     scored = scored.join(pooled)
 
-    # A claim that differs only by a lower amount or shorter stay is not an anomaly.
-    suspicious = (
-        (scored["amount_log_ratio_deviation"] > 0)
-        | (scored["excess_stay_days_deviation"] > 0)
-        | (scored["duration_log_ratio_deviation"].abs() > DURATION_LIMIT)
-    )
+    suspicious = _suspicious(scored)
     cutoff = chi2.ppf(CHI2_QUANTILE, len(FEATURES))
     varies = scored["forest_score"].max() > scored["forest_score"].min()
     scored["forest_flag"] = varies & suspicious & (scored["forest_score"] >= scored["forest_threshold"])
@@ -119,7 +153,7 @@ def detect_anomalies(
     )
     scored["anomaly_score"] = strength / (1 + strength)
 
-    incomplete = scored[MISSING_FLAGS].any(axis=1)
+    incomplete = scored[MISSING_FLAGS].any(axis=1) | scored["package_ceiling"].isna()
     scored["needs_review"] = incomplete
     scored["risk_category"] = np.select(
         [
@@ -143,6 +177,145 @@ def detect_anomalies(
         "" if claim["risk_category"] == "LOW" else _reason(claim) for _, claim in scored.iterrows()
     ]
     return scored
+
+
+def _score_against_reference(
+    claims: pd.DataFrame, reference: pd.DataFrame, contamination: float, support_fraction: float
+) -> pd.DataFrame:
+    """Fit on reference claims, then combine the models with the catalogue checks."""
+    scored = _catalogue_checks(claims)
+    broken = (_limit_strengths(scored) > 1).sum(axis=1)
+    limit_score = scored["anomaly_score"]
+
+    fits = []
+    for code, group in scored.groupby("procedure_code"):
+        peers = reference[reference["procedure_code"] == code]
+        cohort = code if len(peers) >= MIN_COHORT else "pooled"
+        peers = peers if cohort != "pooled" else reference
+        if len(peers) < MIN_COHORT:
+            raise ValueError(f"At least {MIN_COHORT} reference claims are needed, got {len(peers)}")
+        fit = _fit_group(group, contamination, support_fraction, peers)
+        fit["model_cohort"] = cohort
+        fits.append(fit)
+    fit = pd.concat(fits)
+    scored = scored.drop(columns=scored.columns.intersection(fit.columns)).join(fit)
+
+    suspicious = _suspicious(scored)
+    cutoff = scored["reference_cutoff"]
+    scored["forest_flag"] = suspicious & (scored["forest_score"] > scored["forest_threshold"])
+    scored["covariance_flag"] = suspicious & (scored["mahalanobis_sq"] > cutoff)
+    scored["is_anomaly"] = (broken > 0) | scored["covariance_flag"]
+
+    model_strength = (scored["mahalanobis_sq"] / cutoff).where(suspicious, 0.0)
+    scored["anomaly_score"] = np.maximum(limit_score, model_strength / (1 + model_strength))
+    agree = scored["forest_flag"] & scored["covariance_flag"]
+    scored["risk_category"] = np.select(
+        [
+            (broken >= 2) | (scored["is_anomaly"] & agree),
+            scored["is_anomaly"],
+            scored["forest_flag"] | scored["needs_review"],
+        ],
+        ["HIGH", "MEDIUM", "REVIEW"],
+        default="LOW",
+    )
+    names = {
+        "forest_flag": "Isolation Forest",
+        "covariance_flag": "robust covariance",
+        "limit_flag": "catalogue check",
+    }
+    scored["limit_flag"] = broken > 0
+    scored["detected_by"] = [
+        ", ".join(name for column, name in names.items() if claim[column])
+        for _, claim in scored.iterrows()
+    ]
+    scored["reason"] = [
+        _catalogue_reason(claim) or ("unusual against the reference claims" if claim["risk_category"] != "LOW" else "")
+        for _, claim in scored.iterrows()
+    ]
+    return scored
+
+
+def _suspicious(scored: pd.DataFrame) -> pd.Series:
+    """A claim that differs only by a lower amount or shorter stay is not an anomaly."""
+    return (
+        (scored["amount_log_ratio_deviation"] > 0)
+        | (scored["excess_stay_days_deviation"] > 0)
+        | (scored["duration_log_ratio_deviation"].abs() > DURATION_LIMIT)
+    )
+
+
+def _limit_strengths(scored: pd.DataFrame) -> pd.DataFrame:
+    """One column per limit, above 1 exactly when broken. NaN means unchecked."""
+    duration = scored["surgery_minutes"] / scored["expected_duration_minutes"]
+    return pd.DataFrame(
+        {
+            "amount": np.fmax(
+                scored["claimed_amount"] / scored["package_ceiling"],
+                scored["claimed_amount"] / scored["package_rate"] / AMOUNT_RATIO_LIMIT,
+            ),
+            "stay": scored["excess_stay_days"] / STAY_EXCESS_LIMIT,
+            "duration": np.fmax(duration, 1 / duration) / DURATION_RATIO_LIMIT,
+        }
+    ).replace([np.inf, -np.inf], np.nan)
+
+
+def _catalogue_checks(scored: pd.DataFrame) -> pd.DataFrame:
+    """Compare each claim with its package's reference values; no model is fitted."""
+    strengths = _limit_strengths(scored)
+    broken = (strengths > 1).sum(axis=1)
+    strength = strengths.max(axis=1).fillna(0)
+
+    for column in ("forest_score", "forest_threshold", "mahalanobis_sq", "benchmark_z"):
+        scored[column] = np.nan
+    for column in ("forest_flag", "covariance_flag", "benchmark_flag"):
+        scored[column] = False
+    scored["model_cohort"], scored["covariance_method"] = "not_fitted", "not_fitted"
+    scored["is_anomaly"] = broken > 0
+    scored["anomaly_score"] = strength / (1 + strength)
+    scored["needs_review"] = scored[MISSING_FLAGS].any(axis=1) | scored["package_ceiling"].isna()
+    scored["risk_category"] = np.select(
+        [broken >= 2, broken == 1, scored["needs_review"]], ["HIGH", "MEDIUM", "REVIEW"], default="LOW"
+    )
+    scored["detected_by"] = np.where(scored["is_anomaly"], "catalogue check", "")
+    scored["reason"] = [_catalogue_reason(claim) for _, claim in scored.iterrows()]
+    return scored
+
+
+def _catalogue_reason(claim: pd.Series) -> str:
+    """State which limits are broken and what could not be checked."""
+    reasons = []
+    amount, rate, ceiling = claim["claimed_amount"], claim["package_rate"], claim["package_ceiling"]
+    if amount > ceiling:
+        reasons.append(f"amount {amount:,.0f} exceeds the package ceiling {ceiling:,.0f}")
+    if amount / rate > AMOUNT_RATIO_LIMIT:
+        reasons.append(f"amount {amount:,.0f} is {amount / rate:.2f}x the package rate {rate:,.0f}")
+    if claim["excess_stay_days"] > STAY_EXCESS_LIMIT:
+        reasons.append(
+            f"stay of {claim['stay_days']:.0f} days against {claim['expected_stay_days']:.0f} expected"
+        )
+    minutes, expected = claim["surgery_minutes"], claim["expected_duration_minutes"]
+    if max(minutes / expected, expected / minutes) > DURATION_RATIO_LIMIT:
+        reasons.append(f"surgery took {minutes:.0f} min against {expected:.0f} expected")
+    unchecked = [
+        label
+        for label, value in (
+            ("package rate", rate),
+            ("package ceiling", ceiling),
+            ("expected stay", claim["expected_stay_days"]),
+            ("expected surgery time", expected),
+        )
+        if pd.isna(value)
+    ]
+    if unchecked:
+        reasons.append(f"not checked, no reference value: {', '.join(unchecked)}")
+    unread = [
+        label
+        for label, value in (("billed amount", amount), ("stay", claim["stay_days"]), ("surgery time", minutes))
+        if pd.isna(value)
+    ]
+    if unread:
+        reasons.append(f"missing from the claim: {', '.join(unread)}")
+    return "; ".join(reasons)
 
 
 def _reason(claim: pd.Series) -> str:
@@ -176,10 +349,12 @@ def _reason(claim: pd.Series) -> str:
         if abs(claim[f"{feature}_deviation"]) > EXPLAIN_LIMIT
     ]
     reasons += [
-        f"{label} missing or invalid, cannot be verified"
+        f"{label} cannot be verified, the claim or reference value is missing or invalid"
         for column, label in zip(MISSING_FLAGS, LABELS.values())
         if claim[column]
     ]
+    if pd.isna(claim["package_ceiling"]):
+        reasons.append("package ceiling missing or invalid, not checked")
     if not reasons:
         largest = max(known, key=lambda feature: abs(claim[f"{feature}_deviation"]))
         reasons.append(f"mildly unusual {LABELS[largest]}: {descriptions[largest]}")
