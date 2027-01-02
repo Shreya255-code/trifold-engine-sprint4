@@ -7,7 +7,8 @@ from pathlib import Path
 import pandas as pd
 from sklearn.metrics import average_precision_score, precision_recall_fscore_support, roc_auc_score
 
-from .detector import CONTAMINATION, detect_anomalies, to_findings
+from .detector import CONTAMINATION, MIN_CLAIMS, detect_anomalies, to_findings
+from .extract import REFERENCE_DIR, extract_dataset
 from .features import METRICS, load_claims
 
 # Scenarios that show up in amount or duration; the others belong to rules or graphs.
@@ -32,16 +33,20 @@ OTHER_SCENARIOS = {
 }
 
 
+DETECTORS = (
+    ("isolation_forest", "forest_flag", "forest_score"),
+    ("robust_covariance", "covariance_flag", "mahalanobis_sq"),
+    ("peer_benchmark", "benchmark_flag", "benchmark_z"),
+    ("final", "is_anomaly", "anomaly_score"),
+)
+
+
 def metrics(actual: pd.Series, scored: pd.DataFrame) -> dict:
     """Report each detector and the final decision separately."""
     report = {"claims": len(scored), "positives": int(actual.sum())}
     both_classes = actual.nunique() == 2
-    for name, flag, score in (
-        ("isolation_forest", "forest_flag", "forest_score"),
-        ("robust_covariance", "covariance_flag", "mahalanobis_sq"),
-        ("peer_benchmark", "benchmark_flag", "benchmark_z"),
-        ("final", "is_anomaly", "anomaly_score"),
-    ):
+    # Models that were not fitted have no scores and are left out.
+    for name, flag, score in (d for d in DETECTORS if scored[d[2]].notna().all()):
         precision, recall, f1, _ = precision_recall_fscore_support(
             actual, scored[flag], average="binary", zero_division=0
         )
@@ -89,7 +94,7 @@ def evaluate_ground_truth(scored: pd.DataFrame, truth: pd.DataFrame) -> dict:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("data_dir", type=Path)
+    parser.add_argument("data_dir", type=Path, help="patient document folders, or CSV tables")
     parser.add_argument(
         "--output-dir",
         type=Path,
@@ -101,11 +106,21 @@ def main() -> None:
         default=CONTAMINATION,
         help="assumed share of anomalous claims, sets the Isolation Forest threshold (default: %(default)s)",
     )
+    parser.add_argument(
+        "--procedures",
+        type=Path,
+        help="package reference table to use with document folders (default: reference/procedures.csv)",
+    )
     args = parser.parse_args()
     if not 0 < args.contamination < 0.5:
         parser.error("--contamination must be between 0 and 0.5")
     try:
-        claims = load_claims(args.data_dir)
+        data_dir, truth_path = args.data_dir, args.data_dir / "ground_truth.csv"
+        if not (data_dir / "claims.csv").is_file():
+            data_dir = extract_dataset(args.data_dir, args.output_dir / "tables", args.procedures)
+            if not truth_path.is_file():
+                truth_path = REFERENCE_DIR / "ground_truth.csv"
+        claims = load_claims(data_dir)
         scored = detect_anomalies(claims, contamination=args.contamination)
     except (FileNotFoundError, ValueError) as error:
         parser.error(str(error))
@@ -125,12 +140,15 @@ def main() -> None:
     for finding in findings:
         print(f"{finding['case_number']} {finding['explanation']}")
 
-    truth_path = args.data_dir / "ground_truth.csv"
+    fitted = len(claims) >= MIN_CLAIMS
     truth = pd.read_csv(truth_path, encoding="utf-8-sig") if truth_path.exists() else None
     report = {
         "metrics_note": "Exploratory, in-sample: models are fitted and evaluated on the same claims "
-        "with no separate validation or test set.",
-        "assumed_contamination": args.contamination,
+        "with no separate validation or test set."
+        if fitted
+        else f"Only {len(claims)} claims, fewer than {MIN_CLAIMS}: no model fitted, catalogue checks only. "
+        "These metrics are a consistency check, not a measure of accuracy.",
+        "assumed_contamination": args.contamination if fitted else None,
         "benchmark_coverage": {
             metric: scored[f"{metric}_level"].value_counts().to_dict() for metric in METRICS
         },
@@ -139,7 +157,8 @@ def main() -> None:
     }
     if truth is not None:
         report["evaluation"] = evaluate_ground_truth(scored, truth)
-    report["sensitivity"] = sensitivity(claims, truth, args.contamination)
+    if fitted:
+        report["sensitivity"] = sensitivity(claims, truth, args.contamination)
     (args.output_dir / "anomaly_evaluation.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
     print(json.dumps(report, indent=2))
 

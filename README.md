@@ -6,15 +6,40 @@ pip install -r fraud_detection/requirements.txt
 
 ## Statistical anomaly detection
 
-From the repository root, pointing at the folder with `claims.csv`,
-`procedures.csv`, `hospitals.csv` and (optionally) `ground_truth.csv`:
+Install [Tesseract OCR](https://github.com/tesseract-ocr/tesseract) first and
+make sure `tesseract` is on your PATH (it reads the bill images).
+
+From the repository root, pointing at the unzipped document folder (one folder
+per patient, each with `Discharge_Summary*.pdf` and `Bill_of_Supply.png`):
 
 ```powershell
-python -m fraud_detection.anomaly.run path\to\dataset --output-dir fraud_detection\results
+python -m fraud_detection.anomaly.run path\to\documents --output-dir fraud_detection\results
 ```
 
-Writes `anomaly_scores.csv`, `anomaly_findings.json` and
-`anomaly_evaluation.json` to the output folder.
+Writes `anomaly_scores.csv`, `anomaly_findings.json`, `anomaly_evaluation.json`
+and the extracted tables (`tables/`) to the output folder. A folder that already
+has `claims.csv`, `procedures.csv` and `hospitals.csv` also works.
+
+### Sprint 4 documents (6 claims)
+
+- One claim per patient, from the discharge summary of the billing hospital. The
+  amount is the bill's grand total, which must equal the sum of its lines.
+- With fewer than 10 claims no model is fitted. Each claim is compared with its
+  package's reference values: over the ceiling, over 1.25x the package rate,
+  more than 2 days over the expected stay, or surgery time over 1.5x (or under
+  1/1.5 of) the expected time. These limits are assumptions.
+- HIGH means two or more of amount, stay and surgery time are out of limits,
+  MEDIUM one, REVIEW none but something could not be checked.
+- `reference/procedures.csv` holds only the values stated in the dataset's
+  mapping summary. **Fill in the blanks** (or pass `--procedures`) to check the
+  rest. Blank values are never guessed.
+- `reference/ground_truth.csv` labels the amount, stay and duration frauds and
+  is only used for evaluation. The reference values come from the same summary
+  as the labels, so the metrics do not measure accuracy.
+- Identity, duplicate, unbundling, concurrent surgery, overlapping admission,
+  referral and diagnosis frauds are outside this module.
+
+### Models (10 claims or more)
 
 - Features: amount against package rate, excess stay days, surgery duration
   against expected. Missing or invalid values are marked and sent to review.
@@ -41,6 +66,5 @@ Writes `anomaly_scores.csv`, `anomaly_findings.json` and
 - Risk: HIGH (flagged, both models agree), MEDIUM (flagged), REVIEW (one model
   Isolation Forest only, or incomplete data, not a fraud flag), LOW.
 
-Limits: 25 claims are too few to validate a model. There is no separate test
-set, and the covariance settings were chosen after seeing this data, so the
-metrics describe this dataset only.
+Limits: small datasets cannot validate a model, and there is no separate test
+set.

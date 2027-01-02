@@ -1,118 +1,33 @@
 {
-  "metrics_note": "Exploratory, in-sample: models are fitted and evaluated on the same claims with no separate validation or test set.",
-  "assumed_contamination": 0.2,
+  "metrics_note": "Only 6 claims, fewer than 10: no model fitted, catalogue checks only. These metrics are a consistency check, not a measure of accuracy.",
+  "assumed_contamination": null,
   "benchmark_coverage": {
     "claimed_amount": {
-      "catalogue": 16,
-      "state": 9
+      "catalogue": 6
     },
     "stay_days": {
-      "catalogue": 16,
-      "state": 9
+      "catalogue": 6
     },
     "surgery_minutes": {
-      "catalogue": 16,
-      "state": 9
+      "catalogue": 6
     }
   },
   "model_cohorts": {
-    "pooled": 25
+    "not_fitted": 6
   },
   "covariance_method": {
-    "mcd": 25
+    "not_fitted": 6
   },
   "evaluation": {
-    "claims": 25,
-    "positives": 5,
-    "isolation_forest": {
-      "flagged": 5,
-      "precision": 0.4,
-      "recall": 0.4,
-      "f1": 0.4,
-      "pr_auc": 0.613,
-      "roc_auc": 0.85
-    },
-    "robust_covariance": {
-      "flagged": 5,
-      "precision": 1.0,
-      "recall": 1.0,
-      "f1": 1.0,
-      "pr_auc": 1.0,
-      "roc_auc": 1.0
-    },
-    "peer_benchmark": {
-      "flagged": 3,
-      "precision": 1.0,
-      "recall": 0.6,
-      "f1": 0.75,
-      "pr_auc": 0.68,
-      "roc_auc": 0.74
-    },
+    "claims": 6,
+    "positives": 3,
     "final": {
-      "flagged": 5,
+      "flagged": 3,
       "precision": 1.0,
       "recall": 1.0,
       "f1": 1.0,
       "pr_auc": 1.0,
       "roc_auc": 1.0
     }
-  },
-  "sensitivity": [
-    {
-      "setting": "contamination",
-      "value": 0.1,
-      "measured": "forest_flag",
-      "flagged": 3,
-      "precision": 0.667,
-      "recall": 0.4
-    },
-    {
-      "setting": "contamination",
-      "value": 0.15,
-      "measured": "forest_flag",
-      "flagged": 4,
-      "precision": 0.5,
-      "recall": 0.4
-    },
-    {
-      "setting": "contamination",
-      "value": 0.2,
-      "measured": "forest_flag",
-      "flagged": 5,
-      "precision": 0.4,
-      "recall": 0.4
-    },
-    {
-      "setting": "contamination",
-      "value": 0.25,
-      "measured": "forest_flag",
-      "flagged": 7,
-      "precision": 0.429,
-      "recall": 0.6
-    },
-    {
-      "setting": "support_fraction",
-      "value": 0.75,
-      "measured": "is_anomaly",
-      "flagged": 6,
-      "precision": 0.833,
-      "recall": 1.0
-    },
-    {
-      "setting": "support_fraction",
-      "value": 0.8,
-      "measured": "is_anomaly",
-      "flagged": 5,
-      "precision": 1.0,
-      "recall": 1.0
-    },
-    {
-      "setting": "support_fraction",
-      "value": 0.9,
-      "measured": "is_anomaly",
-      "flagged": 5,
-      "precision": 0.8,
-      "recall": 0.8
-    }
-  ]
+  }
 }

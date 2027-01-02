@@ -1,11 +1,11 @@
 [
   {
-    "case_number": "CLM-975C8112",
+    "case_number": "CLM-2026-0101",
     "rule_id": "ANO001",
     "rule_name": "Statistical Anomaly",
-    "fraud_flag": true,
-    "severity": "MEDIUM",
-    "explanation": "MEDIUM - robust covariance: amount 135,000 exceeds the package ceiling 90,000; amount is 1.88x the package rate.",
+    "fraud_flag": false,
+    "severity": "LOW",
+    "explanation": "REVIEW - data quality check: not checked, no reference value: package rate, package ceiling, expected stay, expected surgery time.",
     "relevant_fields": [
       "package_amount_claimed",
       "admission_time",
@@ -13,16 +13,16 @@
       "surgery_start_time",
       "surgery_end_time"
     ],
-    "needs_review": false,
-    "anomaly_score": 0.936
+    "needs_review": true,
+    "anomaly_score": 0.0
   },
   {
-    "case_number": "CLM-57BB01CA",
+    "case_number": "CLM-2026-0201",
     "rule_id": "ANO001",
     "rule_name": "Statistical Anomaly",
-    "fraud_flag": true,
-    "severity": "MEDIUM",
-    "explanation": "MEDIUM - robust covariance, peer benchmark: claimed amount 235,000 against state median 121,250 (SD z +1.0, robust z +9.4); amount is 2.04x the package rate.",
+    "fraud_flag": false,
+    "severity": "LOW",
+    "explanation": "REVIEW - data quality check: not checked, no reference value: package rate, package ceiling, expected stay, expected surgery time.",
     "relevant_fields": [
       "package_amount_claimed",
       "admission_time",
@@ -30,16 +30,16 @@
       "surgery_start_time",
       "surgery_end_time"
     ],
-    "needs_review": false,
-    "anomaly_score": 0.952
+    "needs_review": true,
+    "anomaly_score": 0.0
   },
   {
-    "case_number": "CLM-BA9D6364",
+    "case_number": "CLM-2026-0301",
     "rule_id": "ANO001",
     "rule_name": "Statistical Anomaly",
     "fraud_flag": true,
     "severity": "HIGH",
-    "explanation": "HIGH - Isolation Forest, robust covariance: stay of 13.1 days against 3 expected.",
+    "explanation": "HIGH - catalogue check: stay of 9 days against 2 expected; surgery took 280 min against 90 expected; not checked, no reference value: package rate, package ceiling.",
     "relevant_fields": [
       "package_amount_claimed",
       "admission_time",
@@ -47,16 +47,16 @@
       "surgery_start_time",
       "surgery_end_time"
     ],
-    "needs_review": false,
-    "anomaly_score": 0.755
+    "needs_review": true,
+    "anomaly_score": 0.778
   },
   {
-    "case_number": "CLM-9972BD60",
+    "case_number": "CLM-2026-0401",
     "rule_id": "ANO001",
     "rule_name": "Statistical Anomaly",
     "fraud_flag": false,
     "severity": "LOW",
-    "explanation": "REVIEW - Isolation Forest: surgery took 120 min against 90 expected.",
+    "explanation": "REVIEW - data quality check: not checked, no reference value: package rate, package ceiling, expected stay, expected surgery time.",
     "relevant_fields": [
       "package_amount_claimed",
       "admission_time",
@@ -64,67 +64,16 @@
       "surgery_start_time",
       "surgery_end_time"
     ],
-    "needs_review": false,
-    "anomaly_score": 0.287
+    "needs_review": true,
+    "anomaly_score": 0.0
   },
   {
-    "case_number": "CLM-9253179E",
-    "rule_id": "ANO001",
-    "rule_name": "Statistical Anomaly",
-    "fraud_flag": false,
-    "severity": "LOW",
-    "explanation": "REVIEW - Isolation Forest: surgery took 70 min against 90 expected.",
-    "relevant_fields": [
-      "package_amount_claimed",
-      "admission_time",
-      "discharge_time",
-      "surgery_start_time",
-      "surgery_end_time"
-    ],
-    "needs_review": false,
-    "anomaly_score": 0.414
-  },
-  {
-    "case_number": "CLM-94F2773E",
-    "rule_id": "ANO001",
-    "rule_name": "Statistical Anomaly",
-    "fraud_flag": false,
-    "severity": "LOW",
-    "explanation": "REVIEW - Isolation Forest: stay of 7.2 days against 1 expected; surgery took 60 min against 45 expected.",
-    "relevant_fields": [
-      "package_amount_claimed",
-      "admission_time",
-      "discharge_time",
-      "surgery_start_time",
-      "surgery_end_time"
-    ],
-    "needs_review": false,
-    "anomaly_score": 0.472
-  },
-  {
-    "case_number": "CLM-37438600",
-    "rule_id": "ANO001",
-    "rule_name": "Statistical Anomaly",
-    "fraud_flag": true,
-    "severity": "HIGH",
-    "explanation": "HIGH - Isolation Forest, robust covariance, peer benchmark: amount 315,000 exceeds the package ceiling 260,000; claimed amount 315,000 against state median 121,250 (SD z +2.9, robust z +16.0); amount is 2.74x the package rate.",
-    "relevant_fields": [
-      "package_amount_claimed",
-      "admission_time",
-      "discharge_time",
-      "surgery_start_time",
-      "surgery_end_time"
-    ],
-    "needs_review": false,
-    "anomaly_score": 0.977
-  },
-  {
-    "case_number": "CLM-EEE2369F",
+    "case_number": "CLM-2026-0501",
     "rule_id": "ANO001",
     "rule_name": "Statistical Anomaly",
     "fraud_flag": true,
     "severity": "MEDIUM",
-    "explanation": "MEDIUM - robust covariance, peer benchmark: claimed amount 250,000 against state median 121,250 (SD z +1.2, robust z +10.6); amount is 2.17x the package rate.",
+    "explanation": "MEDIUM - catalogue check: amount 285,000 exceeds the package ceiling 260,000; amount 285,000 is 2.48x the package rate 115,000; not checked, no reference value: expected stay, expected surgery time.",
     "relevant_fields": [
       "package_amount_claimed",
       "admission_time",
@@ -132,7 +81,24 @@
       "surgery_start_time",
       "surgery_end_time"
     ],
-    "needs_review": false,
-    "anomaly_score": 0.959
+    "needs_review": true,
+    "anomaly_score": 0.665
+  },
+  {
+    "case_number": "CLM-2026-0601",
+    "rule_id": "ANO001",
+    "rule_name": "Statistical Anomaly",
+    "fraud_flag": true,
+    "severity": "HIGH",
+    "explanation": "HIGH - catalogue check: amount 229,400 exceeds the package ceiling 190,000; amount 229,400 is 1.48x the package rate 155,000; stay of 11 days against 5 expected; not checked, no reference value: expected surgery time.",
+    "relevant_fields": [
+      "package_amount_claimed",
+      "admission_time",
+      "discharge_time",
+      "surgery_start_time",
+      "surgery_end_time"
+    ],
+    "needs_review": true,
+    "anomaly_score": 0.75
   }
 ]
