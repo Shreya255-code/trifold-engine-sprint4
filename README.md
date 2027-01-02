@@ -92,6 +92,8 @@ python -m fraud_detection.anomaly.run path\to\documents --output-dir fraud_detec
   column would make the covariance matrix singular.
 - A claim that only has a lower amount or shorter stay is never flagged by a
   model. Surgery duration counts in either direction, beyond 2 robust units.
+- A claim is flagged if robust covariance or the peer benchmark flags it, or if
+  it is over the package ceiling.
 - Benchmarks: same package in the district, else the state (5 valid values or
   more for that metric), else catalogue values only. A flag needs more than 3 standard deviations or
   3 robust (MAD) units.

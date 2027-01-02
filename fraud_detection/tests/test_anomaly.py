@@ -266,3 +266,16 @@ def test_claim_count_is_checked_only_when_asked():
     check_claim_count(claims, 6)
     with pytest.raises(ValueError, match="exactly 25 claims, the dataset has 6"):
         check_claim_count(claims, 25)
+
+
+def test_ceiling_breach_is_flagged_when_no_model_catches_it():
+    # Every claim is the same, so neither the models nor the peer benchmark stand out.
+    scored = detect_anomalies(_claims([200] * 12))
+    assert not scored["covariance_flag"].any() and not scored["benchmark_flag"].any()
+    assert scored["is_anomaly"].all() and (scored["anomaly_score"] > 0.5).all()
+    assert set(scored["detected_by"]) == {"package ceiling"}
+    assert scored["reason"].str.contains("exceeds the package ceiling").all()
+
+
+def test_amount_at_the_ceiling_is_not_a_breach():
+    assert not detect_anomalies(_claims([150] * 12))["is_anomaly"].any()
