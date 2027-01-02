@@ -20,6 +20,9 @@ Writes `anomaly_scores.csv`, `anomaly_findings.json`, `anomaly_evaluation.json`
 and the extracted tables (`tables/`) to the output folder. A folder that already
 has `claims.csv`, `procedures.csv` and `hospitals.csv` also works.
 
+To enforce a dataset size, add `--expected-claims N` (for example 25). The run
+stops before any model is fitted if the count differs.
+
 ### Sprint 4 documents (6 claims)
 
 - One claim per patient, from the discharge summary of the billing hospital. The

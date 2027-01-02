@@ -5,7 +5,7 @@ import pytest
 from fraud_detection.anomaly.detector import detect_anomalies, to_findings
 from fraud_detection.anomaly.extract import check_bill, parse_summary
 from fraud_detection.anomaly.features import add_peer_deviations, engineer_features, load_claims
-from fraud_detection.anomaly.run import evaluate_ground_truth, metrics
+from fraud_detection.anomaly.run import check_claim_count, evaluate_ground_truth, metrics
 from fraud_detection.anomaly.synthetic import normal_claims
 
 PROCEDURES = pd.DataFrame(
@@ -248,3 +248,21 @@ def test_very_short_surgery_is_flagged():
 def test_catalogue_limit_boundaries(amount, stay, minutes, flagged):
     claim = detect_anomalies(_claims([amount], stay_days=stay, surgery_minutes=minutes)).iloc[0]
     assert claim["is_anomaly"] == flagged
+
+
+@pytest.mark.parametrize("admission", ["ELECTIVE", "DAY_CARE"])
+@pytest.mark.parametrize("size, with_reference", [(12, False), (3, False), (3, True)])
+def test_claim_with_nothing_measurable_is_explained(admission, size, with_reference):
+    claims = _claims([np.nan] * size, stay_days=np.nan, surgery_minutes=np.nan, admission_type=admission)
+    reference = normal_claims(PROCEDURES, 100) if with_reference else None
+    findings = to_findings(detect_anomalies(claims, reference=reference))
+    assert len(findings) == size
+    assert all(not f["fraud_flag"] and "missing" in f["explanation"] for f in findings)
+
+
+def test_claim_count_is_checked_only_when_asked():
+    claims = _claims([108] * 6)
+    check_claim_count(claims, None)
+    check_claim_count(claims, 6)
+    with pytest.raises(ValueError, match="exactly 25 claims, the dataset has 6"):
+        check_claim_count(claims, 25)

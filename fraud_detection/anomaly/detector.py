@@ -355,7 +355,9 @@ def _reason(claim: pd.Series) -> str:
     ]
     if pd.isna(claim["package_ceiling"]):
         reasons.append("package ceiling missing or invalid, not checked")
-    if not reasons:
+    if not reasons and not known:
+        reasons.append("no usable amount, stay or surgery value, check the claim data")
+    elif not reasons:
         largest = max(known, key=lambda feature: abs(claim[f"{feature}_deviation"]))
         reasons.append(f"mildly unusual {LABELS[largest]}: {descriptions[largest]}")
     return "; ".join(reasons)
