@@ -153,7 +153,7 @@ def detect_anomalies(
     )
     scored["anomaly_score"] = strength / (1 + strength)
 
-    incomplete = scored[MISSING_FLAGS].any(axis=1)
+    incomplete = scored[MISSING_FLAGS].any(axis=1) | scored["package_ceiling"].isna()
     scored["needs_review"] = incomplete
     scored["risk_category"] = np.select(
         [
@@ -349,10 +349,12 @@ def _reason(claim: pd.Series) -> str:
         if abs(claim[f"{feature}_deviation"]) > EXPLAIN_LIMIT
     ]
     reasons += [
-        f"{label} missing or invalid, cannot be verified"
+        f"{label} cannot be verified, the claim or reference value is missing or invalid"
         for column, label in zip(MISSING_FLAGS, LABELS.values())
         if claim[column]
     ]
+    if pd.isna(claim["package_ceiling"]):
+        reasons.append("package ceiling missing or invalid, not checked")
     if not reasons:
         largest = max(known, key=lambda feature: abs(claim[f"{feature}_deviation"]))
         reasons.append(f"mildly unusual {LABELS[largest]}: {descriptions[largest]}")

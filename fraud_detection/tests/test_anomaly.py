@@ -217,3 +217,34 @@ def test_scored_claims_do_not_change_the_fitted_models():
 def test_synthetic_claims_need_complete_reference_values():
     with pytest.raises(ValueError, match="blank for: P1"):
         normal_claims(PROCEDURES.assign(package_rate=np.nan), 30)
+
+
+@pytest.mark.parametrize("size", [3, 12])  # catalogue checks, and fitted models
+@pytest.mark.parametrize(
+    "column, value",
+    [("package_ceiling", 0), ("package_ceiling", -5), ("expected_stay_days", -3)],
+)
+def test_invalid_reference_values_go_to_review_not_flagged(size, column, value):
+    scored = detect_anomalies(_claims([108] * size, **{column: value}))
+    assert not scored["is_anomaly"].any()
+    assert scored["needs_review"].all()
+    assert not scored["reason"].str.contains("exceeds|against -").any()
+
+
+def test_zero_surgery_time_is_missing_not_short():
+    claim = detect_anomalies(_claims([108] * 12, surgery_minutes=[0] + [60] * 11)).iloc[0]
+    assert claim["duration_missing"] and claim["risk_category"] == "REVIEW"
+
+
+def test_very_short_surgery_is_flagged():
+    assert detect_anomalies(_claims([108] * 12, surgery_minutes=[1] + [60] * 11))["is_anomaly"].iloc[0]
+
+
+@pytest.mark.parametrize(
+    "amount, stay, minutes, flagged",
+    [(125, 4, 90, False), (125, 4, 40, False), (126, 4, 90, True), (125, 5, 90, True),
+     (125, 4, 91, True), (125, 4, 39, True)],
+)
+def test_catalogue_limit_boundaries(amount, stay, minutes, flagged):
+    claim = detect_anomalies(_claims([amount], stay_days=stay, surgery_minutes=minutes)).iloc[0]
+    assert claim["is_anomaly"] == flagged

@@ -96,9 +96,11 @@ def engineer_features(claims: pd.DataFrame) -> pd.DataFrame:
         claims[column] = pd.to_numeric(claims[column], errors="coerce").astype(float).replace(
             [np.inf, -np.inf], np.nan
         )
-    for column in ("claimed_amount", "surgery_minutes", "package_rate", "expected_duration_minutes"):
+    for column in ("claimed_amount", "surgery_minutes", "package_rate", "package_ceiling",
+                   "expected_duration_minutes"):
         claims[column] = claims[column].where(claims[column] > 0)
-    claims["stay_days"] = claims["stay_days"].where(claims["stay_days"] >= 0)
+    for column in ("stay_days", "expected_stay_days"):
+        claims[column] = claims[column].where(claims[column] >= 0)
 
     # Clipped at zero: billing below the package rate or a shorter stay is not suspicious.
     claims["amount_log_ratio"] = np.log(claims["claimed_amount"] / claims["package_rate"]).clip(lower=0)
