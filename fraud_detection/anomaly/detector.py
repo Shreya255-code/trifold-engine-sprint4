@@ -89,6 +89,7 @@ def _fit_group(
 
     result = pd.DataFrame(index=claims.index)
     result["forest_score"] = score
+    result["score_varies"] = score.max() > score.min()
     result["forest_threshold"] = np.quantile(
         -forest.score_samples(fit_forest_input), 1 - contamination
     )
@@ -131,8 +132,7 @@ def detect_anomalies(
 
     suspicious = _suspicious(scored)
     cutoff = chi2.ppf(CHI2_QUANTILE, len(FEATURES))
-    varies = scored["forest_score"].max() > scored["forest_score"].min()
-    scored["forest_flag"] = varies & suspicious & (scored["forest_score"] >= scored["forest_threshold"])
+    scored["forest_flag"] = scored["score_varies"].astype(bool) & suspicious & (scored["forest_score"] >= scored["forest_threshold"])
     scored["covariance_flag"] = suspicious & (scored["mahalanobis_sq"] > cutoff)
 
     z_scores = []
@@ -143,7 +143,9 @@ def detect_anomalies(
             z_scores.append(z.abs() if metric == "surgery_minutes" else z)
     scored["benchmark_z"] = pd.concat(z_scores, axis=1).max(axis=1).fillna(0).clip(lower=0)
     scored["benchmark_flag"] = scored["benchmark_z"] > Z_LIMIT
-    scored["is_anomaly"] = scored["covariance_flag"] | scored["benchmark_flag"]
+    # A billing limit, so it counts whether or not a model finds the claim unusual.
+    scored["ceiling_flag"] = scored["claimed_amount"] > scored["package_ceiling"]
+    scored["is_anomaly"] = scored["covariance_flag"] | scored["benchmark_flag"] | scored["ceiling_flag"]
 
     # Continuous form of the final decision: above 0.5 exactly when flagged.
     # A ranking score, not a probability.
@@ -151,6 +153,7 @@ def detect_anomalies(
         (scored["mahalanobis_sq"] / cutoff).where(suspicious, 0.0),
         scored["benchmark_z"] / Z_LIMIT,
     )
+    strength = np.fmax(strength, scored["claimed_amount"] / scored["package_ceiling"])
     scored["anomaly_score"] = strength / (1 + strength)
 
     incomplete = scored[MISSING_FLAGS].any(axis=1) | scored["package_ceiling"].isna()
@@ -168,6 +171,7 @@ def detect_anomalies(
         "forest_flag": "Isolation Forest",
         "covariance_flag": "robust covariance",
         "benchmark_flag": "peer benchmark",
+        "ceiling_flag": "package ceiling",
     }
     scored["detected_by"] = [
         ", ".join(name for column, name in names.items() if claim[column])
@@ -355,7 +359,9 @@ def _reason(claim: pd.Series) -> str:
     ]
     if pd.isna(claim["package_ceiling"]):
         reasons.append("package ceiling missing or invalid, not checked")
-    if not reasons:
+    if not reasons and not known:
+        reasons.append("no usable amount, stay or surgery value, check the claim data")
+    elif not reasons:
         largest = max(known, key=lambda feature: abs(claim[f"{feature}_deviation"]))
         reasons.append(f"mildly unusual {LABELS[largest]}: {descriptions[largest]}")
     return "; ".join(reasons)

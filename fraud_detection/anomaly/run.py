@@ -99,6 +99,12 @@ def evaluate_ground_truth(scored: pd.DataFrame, truth: pd.DataFrame) -> dict:
     return metrics(merged["scenario"].isin(STATISTICAL_SCENARIOS), merged)
 
 
+def check_claim_count(claims: pd.DataFrame, expected: int | None) -> None:
+    """Stop on a wrong dataset size; records are never added, copied or dropped."""
+    if expected is not None and len(claims) != expected:
+        raise ValueError(f"Expected exactly {expected} claims, the dataset has {len(claims)}")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("data_dir", type=Path, help="patient document folders, or CSV tables")
@@ -125,6 +131,12 @@ def main() -> None:
         help="fit the models on N made-up normal claims per procedure (at least 30) "
         "and score the real claims against them",
     )
+    parser.add_argument(
+        "--expected-claims",
+        type=int,
+        metavar="N",
+        help="stop unless the dataset has exactly N claims (not checked by default)",
+    )
     args = parser.parse_args()
     synthetic = args.synthetic_normal
     if synthetic is not None and synthetic < 30:
@@ -142,6 +154,7 @@ def main() -> None:
             if not truth_path.is_file():
                 truth_path = REFERENCE_DIR / "ground_truth.csv"
         claims = load_claims(data_dir)
+        check_claim_count(claims, args.expected_claims)
         reference = None
         if synthetic:
             procedures = pd.read_csv(data_dir / "procedures.csv")
