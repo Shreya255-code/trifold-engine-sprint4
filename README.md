@@ -39,7 +39,36 @@ has `claims.csv`, `procedures.csv` and `hospitals.csv` also works.
 - Identity, duplicate, unbundling, concurrent surgery, overlapping admission,
   referral and diagnosis frauds are outside this module.
 
-### Models (10 claims or more)
+### Fitting the models on synthetic normal claims (used for the stored results)
+
+Six claims cannot show what is normal, so the models can instead be fitted on
+made-up normal claims and then score the six real ones:
+
+```powershell
+python -m fraud_detection.anomaly.run path\to\documents --output-dir fraud_detection\results --synthetic-normal 100
+```
+
+- **The normal claims are invented** (`synthetic_normal_claims.csv`). Amounts
+  vary about 5% around the package rate, surgery time about 12% around the
+  expected time, and stay from 1 day under to 2 days over.
+- This uses `reference/procedures_assumed.csv`. Its `*_source` columns say which
+  values come from the dataset, which from the previous dataset's results, and
+  which are **assumed**. Replace assumed values with real ones when available.
+- Each procedure gets its own models. Thresholds come from the normal claims:
+  the top 2% of Isolation Forest scores and the top 2.5% of covariance distances
+  (the usual chi-square cut-off flags about a quarter of normal claims here).
+  Peer benchmarks are not used.
+- A claim is flagged if it breaks a catalogue limit or robust covariance flags
+  it. HIGH: two limits broken, or flagged with both models agreeing. Isolation
+  Forest alone gives REVIEW.
+- `anomaly_evaluation.json` also gives the false alarm rate on unseen synthetic
+  claims. This shows the models behave sensibly, not that they are accurate on
+  real claims.
+- Isolation Forest can miss a claim that is extreme in only one feature (an
+  inflated bill with normal stay and surgery time), because it cannot split
+  beyond the range it was trained on.
+
+### Models fitted on the dataset (10 claims or more)
 
 - Features: amount against package rate, excess stay days, surgery duration
   against expected. Missing or invalid values are marked and sent to review.

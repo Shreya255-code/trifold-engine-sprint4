@@ -6,6 +6,7 @@ from fraud_detection.anomaly.detector import detect_anomalies, to_findings
 from fraud_detection.anomaly.extract import check_bill, parse_summary
 from fraud_detection.anomaly.features import add_peer_deviations, engineer_features, load_claims
 from fraud_detection.anomaly.run import evaluate_ground_truth, metrics
+from fraud_detection.anomaly.synthetic import normal_claims
 
 PROCEDURES = pd.DataFrame(
     [{"procedure_code": "P1", "package_rate": 100.0, "package_ceiling": 150.0,
@@ -190,3 +191,29 @@ def test_all_amounts_blank(tmp_path):
     claims.to_csv(tmp_path / "claims.csv", index=False)
     scored = detect_anomalies(load_claims(tmp_path))
     assert scored["needs_review"].all() and np.isfinite(scored["anomaly_score"]).all()
+
+
+def test_models_fitted_on_reference_claims():
+    reference = normal_claims(PROCEDURES, 200)
+    claims = _claims([100, 300, 100], stay_days=[2.0, 2.0, 12.0])
+    scored = detect_anomalies(claims, contamination=0.02, reference=reference)
+    assert list(scored["is_anomaly"]) == [False, True, True]
+    assert list(scored["covariance_flag"]) == [False, True, True]
+    # Isolation Forest cannot tell far outside the training range from its edge,
+    # so only the ranking is guaranteed.
+    assert scored["forest_score"].iloc[1:].min() > scored["forest_score"].iloc[0]
+    assert (scored["is_anomaly"] == (scored["anomaly_score"] > 0.5)).all()
+
+
+def test_scored_claims_do_not_change_the_fitted_models():
+    reference = normal_claims(PROCEDURES, 100)
+    claims = _claims([100, 300, 900])
+    together = detect_anomalies(claims, contamination=0.02, reference=reference)
+    alone = detect_anomalies(claims.iloc[:1], contamination=0.02, reference=reference)
+    for column in ("forest_score", "mahalanobis_sq"):
+        assert alone[column].iloc[0] == pytest.approx(together[column].iloc[0])
+
+
+def test_synthetic_claims_need_complete_reference_values():
+    with pytest.raises(ValueError, match="blank for: P1"):
+        normal_claims(PROCEDURES.assign(package_rate=np.nan), 30)

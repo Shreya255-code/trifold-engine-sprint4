@@ -1,7 +1,7 @@
-procedure_code,package_rate,package_ceiling,expected_stay_days,expected_duration_minutes
-OPH-CAT,,,,
-GS-APP-02,,,,
-GS-HER-01,,,2,90
-ORTH-TKR-07,,,,
-GS-CHO-03,115000,260000,,
-ORTH-ORIF-04,155000,190000,5,
+procedure_code,package_rate,package_ceiling,expected_stay_days,expected_duration_minutes,rate_source,ceiling_source,stay_source,duration_source
+OPH-CAT,26000,35000,1,45,assumed,assumed,old_results,old_results
+GS-APP-02,95000,120000,3,75,assumed,assumed,old_results,assumed
+GS-HER-01,72000,90000,2,90,old_results,old_results,dataset,dataset
+ORTH-TKR-07,310000,350000,6,180,assumed,assumed,assumed,assumed
+GS-CHO-03,115000,260000,3,100,dataset,dataset,assumed,assumed
+ORTH-ORIF-04,155000,190000,5,150,dataset,dataset,dataset,assumed

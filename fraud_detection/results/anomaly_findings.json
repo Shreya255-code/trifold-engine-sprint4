@@ -1,45 +1,11 @@
 [
   {
-    "case_number": "CLM-2026-0101",
-    "rule_id": "ANO001",
-    "rule_name": "Statistical Anomaly",
-    "fraud_flag": false,
-    "severity": "LOW",
-    "explanation": "REVIEW - data quality check: not checked, no reference value: package rate, package ceiling, expected stay, expected surgery time.",
-    "relevant_fields": [
-      "package_amount_claimed",
-      "admission_time",
-      "discharge_time",
-      "surgery_start_time",
-      "surgery_end_time"
-    ],
-    "needs_review": true,
-    "anomaly_score": 0.0
-  },
-  {
-    "case_number": "CLM-2026-0201",
-    "rule_id": "ANO001",
-    "rule_name": "Statistical Anomaly",
-    "fraud_flag": false,
-    "severity": "LOW",
-    "explanation": "REVIEW - data quality check: not checked, no reference value: package rate, package ceiling, expected stay, expected surgery time.",
-    "relevant_fields": [
-      "package_amount_claimed",
-      "admission_time",
-      "discharge_time",
-      "surgery_start_time",
-      "surgery_end_time"
-    ],
-    "needs_review": true,
-    "anomaly_score": 0.0
-  },
-  {
     "case_number": "CLM-2026-0301",
     "rule_id": "ANO001",
     "rule_name": "Statistical Anomaly",
     "fraud_flag": true,
     "severity": "HIGH",
-    "explanation": "HIGH - catalogue check: stay of 9 days against 2 expected; surgery took 280 min against 90 expected; not checked, no reference value: package rate, package ceiling.",
+    "explanation": "HIGH - Isolation Forest, robust covariance, catalogue check: stay of 9 days against 2 expected; surgery took 280 min against 90 expected.",
     "relevant_fields": [
       "package_amount_claimed",
       "admission_time",
@@ -47,25 +13,8 @@
       "surgery_start_time",
       "surgery_end_time"
     ],
-    "needs_review": true,
-    "anomaly_score": 0.778
-  },
-  {
-    "case_number": "CLM-2026-0401",
-    "rule_id": "ANO001",
-    "rule_name": "Statistical Anomaly",
-    "fraud_flag": false,
-    "severity": "LOW",
-    "explanation": "REVIEW - data quality check: not checked, no reference value: package rate, package ceiling, expected stay, expected surgery time.",
-    "relevant_fields": [
-      "package_amount_claimed",
-      "admission_time",
-      "discharge_time",
-      "surgery_start_time",
-      "surgery_end_time"
-    ],
-    "needs_review": true,
-    "anomaly_score": 0.0
+    "needs_review": false,
+    "anomaly_score": 0.95
   },
   {
     "case_number": "CLM-2026-0501",
@@ -73,7 +22,7 @@
     "rule_name": "Statistical Anomaly",
     "fraud_flag": true,
     "severity": "MEDIUM",
-    "explanation": "MEDIUM - catalogue check: amount 285,000 exceeds the package ceiling 260,000; amount 285,000 is 2.48x the package rate 115,000; not checked, no reference value: expected stay, expected surgery time.",
+    "explanation": "MEDIUM - robust covariance, catalogue check: amount 285,000 exceeds the package ceiling 260,000; amount 285,000 is 2.48x the package rate 115,000.",
     "relevant_fields": [
       "package_amount_claimed",
       "admission_time",
@@ -81,8 +30,8 @@
       "surgery_start_time",
       "surgery_end_time"
     ],
-    "needs_review": true,
-    "anomaly_score": 0.665
+    "needs_review": false,
+    "anomaly_score": 0.99
   },
   {
     "case_number": "CLM-2026-0601",
@@ -90,7 +39,7 @@
     "rule_name": "Statistical Anomaly",
     "fraud_flag": true,
     "severity": "HIGH",
-    "explanation": "HIGH - catalogue check: amount 229,400 exceeds the package ceiling 190,000; amount 229,400 is 1.48x the package rate 155,000; stay of 11 days against 5 expected; not checked, no reference value: expected surgery time.",
+    "explanation": "HIGH - Isolation Forest, robust covariance, catalogue check: amount 229,400 exceeds the package ceiling 190,000; amount 229,400 is 1.48x the package rate 155,000; stay of 11 days against 5 expected.",
     "relevant_fields": [
       "package_amount_claimed",
       "admission_time",
@@ -98,7 +47,7 @@
       "surgery_start_time",
       "surgery_end_time"
     ],
-    "needs_review": true,
-    "anomaly_score": 0.75
+    "needs_review": false,
+    "anomaly_score": 0.968
   }
 ]

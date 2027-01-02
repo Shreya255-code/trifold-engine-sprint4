@@ -1,6 +1,6 @@
 {
-  "metrics_note": "Only 6 claims, fewer than 10: no model fitted, catalogue checks only. These metrics are a consistency check, not a measure of accuracy.",
-  "assumed_contamination": null,
+  "metrics_note": "Models fitted on 600 made-up normal claims, not on real data. Metrics on the real claims do not measure real-world accuracy.",
+  "assumed_contamination": 0.02,
   "benchmark_coverage": {
     "claimed_amount": {
       "catalogue": 6
@@ -13,14 +13,44 @@
     }
   },
   "model_cohorts": {
-    "not_fitted": 6
+    "OPH-CAT": 1,
+    "GS-APP-02": 1,
+    "GS-HER-01": 1,
+    "ORTH-TKR-07": 1,
+    "GS-CHO-03": 1,
+    "ORTH-ORIF-04": 1
   },
   "covariance_method": {
-    "not_fitted": 6
+    "mcd": 6
+  },
+  "synthetic": {
+    "claims_per_procedure": 100,
+    "seed": 7,
+    "false_alarm_rate_on_unseen_normal_claims": {
+      "isolation_forest": 0.037,
+      "robust_covariance": 0.063,
+      "final": 0.063
+    }
   },
   "evaluation": {
     "claims": 6,
     "positives": 3,
+    "isolation_forest": {
+      "flagged": 2,
+      "precision": 1.0,
+      "recall": 0.667,
+      "f1": 0.8,
+      "pr_auc": 1.0,
+      "roc_auc": 1.0
+    },
+    "robust_covariance": {
+      "flagged": 3,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "pr_auc": 1.0,
+      "roc_auc": 1.0
+    },
     "final": {
       "flagged": 3,
       "precision": 1.0,
